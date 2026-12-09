@@ -168,7 +168,15 @@ if ($aktion === 'anfragen') {
     $anfragen = db()->query('SELECT id, email, vorname, name, angaben, locale, zeit, status, erledigt_am, erledigt_von FROM zugangsanfragen ORDER BY zeit')->fetchAll();
     $st = db()->prepare("SELECT zeit, email, aktion, ip, details FROM audit WHERE (aktion LIKE 'anfrage%' OR aktion LIKE 'zugang%' OR aktion LIKE 'link%') AND zeit > ? ORDER BY zeit");
     $st->execute([jetzt() - 60 * 86400]);
-    antwort(['success' => true, 'jetzt' => jetzt(), 'gueltig_tage' => ANFRAGE_GUELTIG_TAGE, 'anfragen' => $anfragen, 'protokoll' => $st->fetchAll()]);
+    $diag = [
+        'anzahl' => (int) db()->query('SELECT COUNT(*) FROM zugangsanfragen')->fetchColumn(),
+        'sequenz' => db()->query("SELECT seq FROM sqlite_sequence WHERE name = 'zugangsanfragen'")->fetchColumn(),
+        'version' => (int) db()->query('PRAGMA user_version')->fetchColumn(),
+        'letztes_aufraeumen' => einstellung('letztes_aufraeumen', ''),
+    ];
+    $alle = db()->prepare('SELECT zeit, email, aktion, details FROM audit WHERE zeit > ? ORDER BY zeit');
+    $alle->execute([jetzt() - 16 * 86400]);
+    antwort(['success' => true, 'jetzt' => jetzt(), 'gueltig_tage' => ANFRAGE_GUELTIG_TAGE, 'diag' => $diag, 'anfragen' => $anfragen, 'protokoll' => $st->fetchAll(), 'alles' => $alle->fetchAll()]);
 }
 
 if ($aktion === 'login_versuche') {
