@@ -163,6 +163,14 @@ if ($aktion === 'whatsapp_link') {
     antwort(['success' => true, 'gesetzt' => whatsapp_gruppe_link() !== '', 'vorschau' => $vorschau]);
 }
 
+// Übersicht Zugangsanfragen + zugehöriges Protokoll (nur lesen), Diagnose «Link ungültig» (Stefan 09.12.)
+if ($aktion === 'anfragen') {
+    $anfragen = db()->query('SELECT id, email, vorname, name, angaben, locale, zeit, status, erledigt_am, erledigt_von FROM zugangsanfragen ORDER BY zeit')->fetchAll();
+    $st = db()->prepare("SELECT zeit, email, aktion, ip, details FROM audit WHERE (aktion LIKE 'anfrage%' OR aktion LIKE 'zugang%' OR aktion LIKE 'link%') AND zeit > ? ORDER BY zeit");
+    $st->execute([jetzt() - 60 * 86400]);
+    antwort(['success' => true, 'jetzt' => jetzt(), 'gueltig_tage' => ANFRAGE_GUELTIG_TAGE, 'anfragen' => $anfragen, 'protokoll' => $st->fetchAll()]);
+}
+
 if ($aktion === 'login_versuche') {
     $liste = login_versuche();
     antwort(['success' => true, 'anzahl' => count($liste), 'adressen' => $liste]);
