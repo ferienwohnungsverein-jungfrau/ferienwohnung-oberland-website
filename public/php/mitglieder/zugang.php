@@ -40,10 +40,29 @@ $st = db()->prepare('SELECT * FROM zugangsanfragen WHERE id = ?');
 $st->execute([$id]);
 $a = $st->fetch();
 $admin = ['de' => '<a href="/mitglieder/#admin">Admin-Reiter</a>', 'en' => '<a href="/en/members/#admin">Admin tab</a>'];
-if ($aktion === '' || !$a || $exp < jetzt() || !anfrage_link_pruefen($aktion, $id, $exp, $sig, $wer)) {
+$echt = $aktion !== '' && anfrage_link_pruefen($aktion, $id, $exp, $sig, $wer);
+$hilfe = ['de' => 'Bitte melde dich bei <a href="mailto:' . FWVJ_IT_ADRESSE . '">' . FWVJ_IT_ADRESSE . '</a>.', 'en' => 'Please contact <a href="mailto:' . FWVJ_IT_ADRESSE . '">' . FWVJ_IT_ADRESSE . '</a>.'];
+if (!$echt || $exp < jetzt() || !$a) {
+    // Grund protokollieren (Diagnose, Stefan 09.12.2026)
+    $grund = !$echt ? 'Signatur ungültig' : ($exp < jetzt() ? 'abgelaufen' : 'Anfrage nicht gefunden');
+    audit('link_ungueltig', null, null, "Anfrage #{$id}, {$aktion}, {$grund}" . ($wer !== '' ? ", Mail an {$wer}" : ''));
+    if ($echt && $exp < jetzt()) {
+        seite2(
+            'Link abgelaufen', '<p>Der Link ist abgelaufen (gültig ' . ANFRAGE_GUELTIG_TAGE . ' Tage). ' . $hilfe['de'] . '</p>',
+            'Link expired', '<p>The link has expired (valid ' . ANFRAGE_GUELTIG_TAGE . ' days). ' . $hilfe['en'] . '</p>',
+            true
+        );
+    }
+    if ($echt) {
+        seite2(
+            'Anfrage nicht gefunden', '<p>Diese Anfrage (Nr. ' . $id . ') ist nicht mehr gespeichert. ' . $hilfe['de'] . '</p>',
+            'Request not found', '<p>This request (no. ' . $id . ') is no longer stored. ' . $hilfe['en'] . '</p>',
+            true
+        );
+    }
     seite2(
-        'Link ungültig', '<p>Der Link ist ungültig oder abgelaufen (gültig ' . ANFRAGE_GUELTIG_TAGE . ' Tage). Offene Anfragen findest du im ' . $admin['de'] . '.</p>',
-        'Invalid link', '<p>The link is invalid or has expired (valid ' . ANFRAGE_GUELTIG_TAGE . ' days). Open requests are listed in the ' . $admin['en'] . '.</p>',
+        'Link ungültig', '<p>Der Link ist unvollständig oder wurde verändert. Bitte direkt aus der Mail öffnen. ' . $hilfe['de'] . '</p>',
+        'Invalid link', '<p>The link is incomplete or has been altered. Please open it directly from the email. ' . $hilfe['en'] . '</p>',
         true
     );
 }

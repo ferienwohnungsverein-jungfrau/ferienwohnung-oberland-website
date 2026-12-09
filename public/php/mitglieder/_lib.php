@@ -740,7 +740,9 @@ function aufraeumen(): void
     $pdo->prepare('DELETE FROM ereignisse WHERE zeit < ?')->execute([jetzt() - 2 * 86400]);
     $pdo->prepare('DELETE FROM ip_sperren WHERE bis < ?')->execute([jetzt()]);
     // Erledigte Anfragen nach 90 Tagen weg; unbeantwortete ebenfalls (Links sind längst abgelaufen)
-    $pdo->prepare('DELETE FROM zugangsanfragen WHERE COALESCE(erledigt_am, zeit) < ?')->execute([$grenze]);
+    // CAST nötig: PDO bindet als Text, und COALESCE(...) hat keine Spalten-Affinität → Zahl < Text war in
+    // SQLite IMMER wahr und löschte stündlich ALLE Anfragen (Fehler bis 09.12.2026, Joel «Link ungültig»).
+    $pdo->prepare('DELETE FROM zugangsanfragen WHERE COALESCE(erledigt_am, zeit) < CAST(? AS INTEGER)')->execute([$grenze]);
 }
 
 // ── Mail ──

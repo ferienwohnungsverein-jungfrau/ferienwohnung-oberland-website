@@ -179,6 +179,24 @@ if ($aktion === 'anfragen') {
     antwort(['success' => true, 'jetzt' => jetzt(), 'gueltig_tage' => ANFRAGE_GUELTIG_TAGE, 'diag' => $diag, 'anfragen' => $anfragen, 'protokoll' => $st->fetchAll(), 'alles' => $alle->fetchAll()]);
 }
 
+// Anfragen wiederherstellen, die das fehlerhafte Aufräumen gelöscht hat (Stefan 09.12.2026): gleiche Nr. + Zeit,
+// damit die Knöpfe in den bereits versendeten Mails wieder gelten. Keine Mail. Bestehende Nr. bleiben unberührt.
+if ($aktion === 'anfragen_wiederherstellen') {
+    $daten = json_decode((string) file_get_contents('php://input'), true);
+    $liste = is_array($daten['anfragen'] ?? null) ? $daten['anfragen'] : [];
+    $neu = 0;
+    foreach (array_slice($liste, 0, 20) as $r) {
+        $st = db()->prepare("INSERT OR IGNORE INTO zugangsanfragen (id, email, vorname, name, angaben, locale, zeit, ip, status, telefon) VALUES (?, ?, ?, ?, ?, ?, ?, '', 'offen', ?)");
+        $st->execute([(int) $r['id'], email_norm((string) $r['email']), sauber((string) $r['vorname'], 80), sauber((string) ($r['name'] ?? ''), 80),
+            mb_substr((string) ($r['angaben'] ?? ''), 0, 500), ($r['locale'] ?? 'de') === 'en' ? 'en' : 'de', (int) $r['zeit'], mb_substr((string) ($r['telefon'] ?? ''), 0, 40)]);
+        if ($st->rowCount() > 0) {
+            $neu++;
+            audit('anfrage_wiederhergestellt', null, null, "#{$r['id']} {$r['email']} (vom Aufräum-Fehler gelöscht)", 0, (string) $r['email']);
+        }
+    }
+    antwort(['success' => true, 'wiederhergestellt' => $neu]);
+}
+
 if ($aktion === 'login_versuche') {
     $liste = login_versuche();
     antwort(['success' => true, 'anzahl' => count($liste), 'adressen' => $liste]);
