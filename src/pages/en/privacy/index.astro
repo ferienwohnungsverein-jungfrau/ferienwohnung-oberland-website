@@ -12,6 +12,19 @@ import Layout from '../../../layouts/Layout.astro';
     </div>
   </section>
 
+  <!-- Supplement on applications (10.12.2026). The privacybee policy below does not cover the membership form. -->
+  <section class="section section--white ergaenzung">
+    <div class="container">
+      <h2>Supplement: applying for membership</h2>
+      <p>With the “Become a member” form we collect: name, company (optional), address, date of birth, phone, email, a link to your website or a listing, guest beds per municipality, and whether you are entitled to vote in a municipality in the Jungfrau region (naming the municipality is optional).</p>
+      <ul>
+        <li><strong>Purpose:</strong> admission and administration of the membership, calculating the annual fee (number of beds), checking that a holiday apartment is operated (link), and an overview of the municipalities where our members let and can have a say in local votes (representing our interests towards the municipalities).</li>
+        <li><strong>Recipients:</strong> the details are sent by email to the association’s secretariat, board and IT officers. For access to the members’ area we store name, email, phone and a summary (beds, municipalities, town) on the web server in Switzerland.</li>
+        <li><strong>Your rights:</strong> to request access, correction or deletion, contact the secretariat: <a href="mailto:sekretariat@ferienwohnungsverein-jungfrau.ch">sekretariat@ferienwohnungsverein-jungfrau.ch</a>.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- Privacy policy (privacybee.io) -->
   <section class="section section--white">
     <div class="container">
@@ -26,6 +39,19 @@ import Layout from '../../../layouts/Layout.astro';
 </Layout>
 
 <style>
+  .ergaenzung h2 {
+    margin-bottom: var(--space-2);
+  }
+
+  .ergaenzung ul {
+    max-width: 65ch;
+    padding-left: 1.25rem;
+  }
+
+  .ergaenzung li + li {
+    margin-top: var(--space-1);
+  }
+
   .note {
     margin-top: var(--space-2);
     font-size: var(--text-sm);

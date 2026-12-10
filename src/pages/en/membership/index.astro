@@ -1,6 +1,7 @@
 ---
 import Layout from '../../../layouts/Layout.astro';
 import Icon from '../../../components/Icon.astro';
+import AnmeldungZusatz from '../../../components/AnmeldungZusatz.astro';
 import { Image } from 'astro:assets';
 import sujet7 from '../../../assets/images/ferienwohnungsverein-jungfrau-sujet-7.jpg';
 ---
@@ -154,10 +155,7 @@ import sujet7 from '../../../assets/images/ferienwohnungsverein-jungfrau-sujet-7
             <input type="email" id="email" name="email" required maxlength="200" placeholder="your@email.ch" autocomplete="email" />
           </div>
 
-          <div class="form-group">
-            <label for="betten">Number of guest beds *</label>
-            <input type="number" id="betten" name="betten" min="1" max="9999" step="1" required placeholder="e.g. 4" />
-          </div>
+          <AnmeldungZusatz lang="en" />
 
           <!-- Membership declaration: wording from the secretariat (20.11.2026), translation of the German text on /mitgliedschaft/. On change, update FWVJ_ERKLAERUNG_FASSUNG in public/php/_mitgliedschaft.php. -->
           <div class="erklaerung" id="erklaerung">

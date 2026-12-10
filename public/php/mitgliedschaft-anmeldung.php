@@ -35,7 +35,13 @@ $plzOrt = fwvj_feld((string) ($_POST['plz_ort'] ?? ''), 120);
 $geburtsdatum = fwvj_feld((string) ($_POST['geburtsdatum'] ?? ''), 10);
 $telefon = fwvj_feld((string) ($_POST['telefon'] ?? ''), 40);
 $email = fwvj_feld((string) ($_POST['email'] ?? ''), 200);
-$betten = fwvj_feld((string) ($_POST['betten'] ?? ''), 5);
+$betten = fwvj_feld((string) ($_POST['betten'] ?? ''), 5);   // nur noch alte, im Browser zwischengespeicherte Formulare
+$link = fwvj_link_normalisieren((string) ($_POST['inserat_link'] ?? ''));
+$linkRoh = fwvj_feld((string) ($_POST['inserat_link'] ?? ''), 300);
+$neuesFormular = isset($_POST['gemeinde']);
+$bettenGemeinden = $neuesFormular ? fwvj_betten_gemeinden($_POST['gemeinde'] ?? null, $_POST['betten_gemeinde'] ?? null) : null;
+$stimmrecht = (string) ($_POST['stimmrecht'] ?? '');
+$stimmrechtGemeinde = $stimmrecht === 'ja' ? fwvj_feld((string) ($_POST['stimmrecht_gemeinde'] ?? ''), 80) : '';
 $statuten = $_POST['statuten'] ?? '';
 $datenschutz = $_POST['datenschutz'] ?? '';
 $honeypot = trim((string) ($_POST['website'] ?? ''));
@@ -54,6 +60,9 @@ $messages = [
         'zustimmung' => 'Bitte bestätigen Sie die Statuten und die Datenschutzerklärung.',
         'email' => 'Bitte geben Sie eine gültige E-Mail-Adresse ein.',
         'betten' => 'Bitte geben Sie die Anzahl Betten als Zahl an.',
+        'gemeinden' => 'Bitte geben Sie für jede Zeile eine Gemeinde und die Anzahl Betten (Zahl ab 1) an.',
+        'link' => 'Bitte geben Sie einen gültigen Link zu Ihrer Website oder einem Inserat an (z. B. www.ihre-wohnung.ch).',
+        'stimmrecht' => 'Bitte beantworten Sie die Frage zum Stimmrecht (Ja oder Nein).',
         'geburtsdatum' => 'Bitte geben Sie ein gültiges Geburtsdatum an.',
         'sendError' => 'E-Mail konnte nicht versendet werden. Bitte versuchen Sie es später erneut oder rufen Sie uns an.',
     ],
@@ -62,6 +71,9 @@ $messages = [
         'zustimmung' => 'Please confirm the statutes and the privacy policy.',
         'email' => 'Please enter a valid email address.',
         'betten' => 'Please enter the number of beds as a number.',
+        'gemeinden' => 'Please enter a municipality and the number of beds (a number from 1) on every line.',
+        'link' => 'Please enter a valid link to your website or a listing (e.g. www.your-apartment.ch).',
+        'stimmrecht' => 'Please answer the question about voting rights (yes or no).',
         'geburtsdatum' => 'Please enter a valid date of birth.',
         'sendError' => 'The email could not be sent. Please try again later or call us.',
     ],
@@ -76,6 +88,13 @@ function fwvj_fehler(string $text): never
 }
 
 // Firma ist freiwillig, alles andere Pflicht (Vorgabe Sekretariat 20.11.2026).
+// Seit 10.12.2026 zusätzlich Pflicht: Link, Betten je Gemeinde, Stimmrecht Ja/Nein (Gemeinde dazu freiwillig).
+if ($neuesFormular) {
+    if ($bettenGemeinden === null) {
+        fwvj_fehler($m['gemeinden']);
+    }
+    $betten = (string) array_sum(array_column($bettenGemeinden, 1));
+}
 foreach ([$vorname, $nachname, $strasse, $plzOrt, $geburtsdatum, $telefon, $email, $betten] as $pflicht) {
     if ($pflicht === '') {
         fwvj_fehler($m['missing']);
@@ -89,6 +108,14 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 }
 if (!ctype_digit($betten) || (int) $betten < 1 || (int) $betten > 9999) {
     fwvj_fehler($m['betten']);
+}
+if ($neuesFormular) {
+    if ($link === '') {
+        fwvj_fehler($linkRoh === '' ? $m['missing'] : $m['link']);
+    }
+    if (!in_array($stimmrecht, ['ja', 'nein'], true)) {
+        fwvj_fehler($m['stimmrecht']);
+    }
 }
 $geb = DateTimeImmutable::createFromFormat('!Y-m-d', $geburtsdatum);
 if ($geb === false || $geb->format('Y-m-d') !== $geburtsdatum
@@ -109,6 +136,10 @@ $payload = [
     'telefon' => $telefon,
     'email' => $email,
     'betten' => $betten,
+    'betten_gemeinden' => $bettenGemeinden,   // null = altes Formular
+    'link' => $link,
+    'stimmrecht' => $neuesFormular ? $stimmrecht : '',
+    'stimmrecht_gemeinde' => $stimmrechtGemeinde,
     'erklaerung' => FWVJ_ERKLAERUNG_FASSUNG,
     'locale' => $locale,
     'ts' => time(),

@@ -11,6 +11,19 @@ import Layout from '../../layouts/Layout.astro';
     </div>
   </section>
 
+  <!-- Ergänzung zur Anmeldung (10.12.2026). Die privacybee-Erklärung darunter deckt das Formular «Mitglied werden» nicht ab. -->
+  <section class="section section--white ergaenzung">
+    <div class="container">
+      <h2>Ergänzung: Anmeldung als Mitglied</h2>
+      <p>Mit dem Formular «Mitglied werden» erfassen wir: Name, Firma (freiwillig), Adresse, Geburtsdatum, Telefon, E-Mail, einen Link zu Ihrer Website oder einem Inserat, die Gästebetten je Gemeinde sowie, ob Sie in einer Gemeinde der Jungfrauregion stimmberechtigt sind (die Gemeinde dazu ist freiwillig).</p>
+      <ul>
+        <li><strong>Zweck:</strong> Aufnahme und Verwaltung der Mitgliedschaft, Berechnung des Jahresbeitrags (Anzahl Betten), Kontrolle, dass eine Ferienwohnung betrieben wird (Link), und Übersicht, in welchen Gemeinden unsere Mitglieder vermieten und bei Gemeindeabstimmungen mitreden können (Interessenvertretung gegenüber den Gemeinden).</li>
+        <li><strong>Empfänger:</strong> Die Angaben gehen per E-Mail an Sekretariat, Vorstand und IT-Verantwortliche des Vereins. Für den Zugang zum Mitgliederbereich speichern wir Name, E-Mail, Telefon und eine Kurzfassung (Betten, Gemeinden, Ort) auf dem Webserver in der Schweiz.</li>
+        <li><strong>Ihre Rechte:</strong> Auskunft, Berichtigung oder Löschung beantragen Sie beim Sekretariat: <a href="mailto:sekretariat@ferienwohnungsverein-jungfrau.ch">sekretariat@ferienwohnungsverein-jungfrau.ch</a>.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- Datenschutzerklärung (privacybee.io) -->
   <section class="section section--white">
     <div class="container">
@@ -23,3 +36,18 @@ import Layout from '../../layouts/Layout.astro';
     </div>
   </section>
 </Layout>
+
+<style>
+  .ergaenzung h2 {
+    margin-bottom: var(--space-2);
+  }
+
+  .ergaenzung ul {
+    max-width: 65ch;
+    padding-left: 1.25rem;
+  }
+
+  .ergaenzung li + li {
+    margin-top: var(--space-1);
+  }
+</style>

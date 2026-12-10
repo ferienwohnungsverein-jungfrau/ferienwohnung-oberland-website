@@ -90,3 +90,59 @@ function fwvj_feld(string $wert, int $max = 200): string
     $wert = trim(str_replace(["\r", "\n", "\t"], ' ', $wert));
     return mb_substr($wert, 0, $max);
 }
+
+/**
+ * Link zu Website oder Inserat (Pflicht seit 10.12.2026). Ohne «https://» Eingegebenes
+ * (z. B. «www.beispiel.ch», «airbnb.ch/rooms/1») wird ergänzt. Liefert '' bei ungültigem Link.
+ */
+function fwvj_link_normalisieren(string $eingabe): string
+{
+    $link = preg_replace('/\s+/', '', $eingabe) ?? '';
+    if ($link === '') {
+        return '';
+    }
+    if (!preg_match('~^https?://~i', $link)) {
+        $link = 'https://' . preg_replace('~^/+~', '', $link);
+    }
+    $host = (string) parse_url($link, PHP_URL_HOST);
+    if (!filter_var($link, FILTER_VALIDATE_URL) || !str_contains($host, '.') || mb_strlen($link) > 300) {
+        return '';
+    }
+    return $link;
+}
+
+/**
+ * Gästebetten je Gemeinde aus dem Formular (gemeinde[] + betten_gemeinde[]). Gleiche Gemeinde
+ * mehrfach = zusammengezählt. Liefert [[gemeinde, betten], …] oder null bei ungültiger Eingabe.
+ */
+function fwvj_betten_gemeinden(mixed $gemeinden, mixed $betten): ?array
+{
+    if (!is_array($gemeinden) || !is_array($betten) || count($gemeinden) !== count($betten)
+        || count($gemeinden) < 1 || count($gemeinden) > 20) {
+        return null;
+    }
+    $summe = [];
+    $namen = [];
+    foreach (array_values($gemeinden) as $i => $g) {
+        $name = fwvj_feld((string) $g, 80);
+        $anzahl = fwvj_feld((string) (array_values($betten)[$i] ?? ''), 5);
+        if ($name === '' || !ctype_digit($anzahl) || (int) $anzahl < 1 || (int) $anzahl > 9999) {
+            return null;
+        }
+        $schluessel = mb_strtolower($name);
+        $namen[$schluessel] ??= $name;
+        $summe[$schluessel] = ($summe[$schluessel] ?? 0) + (int) $anzahl;
+    }
+    $out = [];
+    foreach ($summe as $k => $n) {
+        $out[] = [$namen[$k], $n];
+    }
+    return array_sum(array_column($out, 1)) <= 9999 ? $out : null;
+}
+
+/** «Interlaken 4 · Matten bei Interlaken 2» */
+function fwvj_betten_gemeinden_text(array $liste, string $trenner = ' · '): string
+{
+    return implode($trenner, array_map(static fn (array $z): string => $z[0] . ' ' . $z[1], $liste));
+}
+

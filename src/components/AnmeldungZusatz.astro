@@ -1,0 +1,329 @@
+---
+// Zusatzfelder im Formular «Mitglied werden» (Wunsch Juliet / Vorstand 10.12.2026, Entscheid Stefan):
+//   1. Link zu Website oder Inserat (Pflicht)
+//   2. Gästebetten je Gemeinde (Vorschlagsliste + freie Eingabe, mehrere Zeilen, Total = Beitragsbasis)
+//   3. Stimmrecht in einer Gemeinde der Jungfrauregion (Ja/Nein Pflicht, Gemeinde freiwillig)
+// Wird in src/pages/mitgliedschaft/ und src/pages/en/membership/ eingebunden; der Server
+// (public/php/mitgliedschaft-anmeldung.php) prüft dieselben Regeln nochmals.
+// Feldname NICHT «website» – so heisst die unsichtbare Spam-Falle (Honeypot).
+import daten from '../data/gemeinden.json';
+
+interface Props {
+  lang: 'de' | 'en';
+}
+const { lang } = Astro.props;
+const en = lang === 'en';
+const t = en
+  ? {
+      link: 'Link to your website or a listing',
+      linkHint: 'Your own website, Airbnb, Booking.com or similar – one of your apartments is enough.',
+      linkPh: 'e.g. www.your-apartment.ch',
+      betten: 'Guest beds per municipality',
+      bettenHint: 'Apartments in several municipalities? Add a line with «+ another municipality».',
+      gemeinde: 'Municipality',
+      gemeindePh: 'Type or choose',
+      anzahl: 'Beds',
+      weitere: '+ another municipality',
+      entfernen: 'Remove line',
+      total: 'Total',
+      totalBetten: 'guest beds',
+      beitrag: 'annual fee',
+      stimm: 'Are you entitled to vote in a municipality in the Jungfrau region?',
+      stimmHint: 'This helps us see where our members can have a say in local votes.',
+      ja: 'Yes',
+      nein: 'No',
+      wo: 'In which municipality?',
+      optional: '(optional)',
+    }
+  : {
+      link: 'Link zu Ihrer Website oder einem Inserat',
+      linkHint: 'Eigene Website, Airbnb, Booking.com o. ä. – eine Ihrer Wohnungen genügt.',
+      linkPh: 'z.B. www.ihre-wohnung.ch',
+      betten: 'Gästebetten je Gemeinde',
+      bettenHint: 'Wohnungen in mehreren Gemeinden? Mit «+ weitere Gemeinde» eine Zeile ergänzen.',
+      gemeinde: 'Gemeinde',
+      gemeindePh: 'Eingeben oder auswählen',
+      anzahl: 'Betten',
+      weitere: '+ weitere Gemeinde',
+      entfernen: 'Zeile entfernen',
+      total: 'Total',
+      totalBetten: 'Gästebetten',
+      beitrag: 'Jahresbeitrag',
+      stimm: 'Sind Sie in einer Gemeinde in der Jungfrauregion stimmberechtigt?',
+      stimmHint: 'So sehen wir, wo unsere Mitglieder bei Gemeindeabstimmungen mitreden können.',
+      ja: 'Ja',
+      nein: 'Nein',
+      wo: 'In welcher Gemeinde?',
+      optional: '(freiwillig)',
+    };
+---
+
+<datalist id="gemeinden-liste">
+  {daten.gemeinden.map((g) => <option value={g} />)}
+</datalist>
+
+<div class="zf-group">
+  <label for="inserat_link">{t.link} *</label>
+  <input
+    type="text"
+    id="inserat_link"
+    name="inserat_link"
+    required
+    maxlength="300"
+    inputmode="url"
+    autocomplete="url"
+    autocapitalize="off"
+    spellcheck="false"
+    placeholder={t.linkPh}
+    aria-describedby="inserat_link_hint"
+  />
+  <small id="inserat_link_hint" class="zf-hint">{t.linkHint}</small>
+</div>
+
+<fieldset class="zf-fieldset">
+  <legend>{t.betten} *</legend>
+  <small class="zf-hint">{t.bettenHint}</small>
+  <div class="zf-zeilen" id="betten-zeilen">
+    <div class="zf-zeile">
+      <div class="zf-group zf-gemeinde">
+        <label for="gemeinde_1">{t.gemeinde}</label>
+        <input type="text" id="gemeinde_1" name="gemeinde[]" list="gemeinden-liste" required maxlength="80" autocomplete="off" placeholder={t.gemeindePh} />
+      </div>
+      <div class="zf-group zf-anzahl">
+        <label for="betten_1">{t.anzahl}</label>
+        <input type="number" id="betten_1" name="betten_gemeinde[]" min="1" max="9999" step="1" required placeholder="4" />
+      </div>
+      <button type="button" class="zf-entfernen" aria-label={t.entfernen} title={t.entfernen} hidden>×</button>
+    </div>
+  </div>
+  <button type="button" class="zf-weitere" id="betten-weitere">{t.weitere}</button>
+  <p class="zf-total" id="betten-total" aria-live="polite" hidden
+    data-total={t.total} data-betten={t.totalBetten} data-beitrag={t.beitrag}></p>
+</fieldset>
+
+<fieldset class="zf-fieldset">
+  <legend>{t.stimm} *</legend>
+  <small class="zf-hint">{t.stimmHint}</small>
+  <div class="zf-radios">
+    <label class="zf-radio"><input type="radio" name="stimmrecht" value="ja" required /> {t.ja}</label>
+    <label class="zf-radio"><input type="radio" name="stimmrecht" value="nein" required /> {t.nein}</label>
+  </div>
+  <div class="zf-group" id="stimmrecht-wo" hidden>
+    <label for="stimmrecht_gemeinde">{t.wo} <span class="zf-optional">{t.optional}</span></label>
+    <input type="text" id="stimmrecht_gemeinde" name="stimmrecht_gemeinde" list="gemeinden-liste" maxlength="80" autocomplete="off" placeholder={t.gemeindePh} disabled />
+  </div>
+</fieldset>
+
+<style>
+  .zf-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .zf-group label,
+  .zf-fieldset legend {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .zf-group input {
+    padding: 0.75rem 1rem;
+    border: 1.5px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    color: var(--color-text);
+    background: var(--color-white);
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+
+  .zf-group input:focus-visible {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px rgba(0, 77, 122, 0.2);
+  }
+
+  .zf-hint {
+    font-size: var(--text-sm);
+    color: var(--color-text);
+    opacity: 0.75;
+  }
+
+  .zf-optional {
+    font-weight: 400;
+    opacity: 0.7;
+  }
+
+  .zf-fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .zf-fieldset legend {
+    padding: 0;
+    margin-bottom: 0.25rem;
+  }
+
+  .zf-zeilen {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .zf-zeile {
+    display: grid;
+    grid-template-columns: 1fr 7rem 2.75rem;
+    gap: var(--space-2);
+    align-items: end;
+  }
+
+  /* Ab der zweiten Zeile die Feldtitel nur für Screenreader – optisch genügt die erste Zeile. */
+  .zf-zeile + .zf-zeile label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .zf-entfernen {
+    height: 3rem;
+    border: 1.5px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-white);
+    color: var(--color-text);
+    font-family: inherit;
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .zf-entfernen:hover,
+  .zf-entfernen:focus-visible {
+    border-color: var(--color-primary);
+  }
+
+  .zf-weitere {
+    align-self: flex-start;
+    background: none;
+    border: 0;
+    padding: 0.25rem 0;
+    color: var(--color-primary);
+    font-weight: 600;
+    font-family: inherit;
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .zf-total {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .zf-radios {
+    display: flex;
+    gap: var(--space-4);
+  }
+
+  .zf-radio {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: var(--text-base);
+    cursor: pointer;
+  }
+
+  .zf-radio input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--color-primary);
+  }
+
+  @media (max-width: 480px) {
+    .zf-zeile {
+      grid-template-columns: 1fr 5.5rem 2.75rem;
+    }
+  }
+</style>
+
+<script>
+  const zeilen = document.getElementById('betten-zeilen');
+  const weitere = document.getElementById('betten-weitere') as HTMLButtonElement | null;
+  const totalEl = document.getElementById('betten-total') as HTMLParagraphElement | null;
+  const MAX_ZEILEN = 20;
+  let laufnummer = 1;
+
+  function aktualisieren(): void {
+    if (!zeilen || !totalEl || !weitere) return;
+    const alle = Array.from(zeilen.querySelectorAll<HTMLDivElement>('.zf-zeile'));
+    alle.forEach((z) => {
+      const knopf = z.querySelector<HTMLButtonElement>('.zf-entfernen');
+      if (knopf) knopf.hidden = alle.length < 2;
+    });
+    weitere.hidden = alle.length >= MAX_ZEILEN;
+    // Total und Beitrag erst zeigen, wenn mehr als eine Gemeinde erfasst ist – bei einer Zeile ist es dieselbe Zahl.
+    const summe = Array.from(zeilen.querySelectorAll<HTMLInputElement>('input[type="number"]'))
+      .reduce((s, i) => s + (parseInt(i.value, 10) > 0 ? parseInt(i.value, 10) : 0), 0);
+    if (alle.length > 1 && summe > 0) {
+      const d = totalEl.dataset;
+      totalEl.textContent = `${d.total}: ${summe} ${d.betten} · ${d.beitrag} CHF ${summe >= 11 ? 200 : 100}`;
+      totalEl.hidden = false;
+    } else {
+      totalEl.hidden = true;
+    }
+  }
+
+  weitere?.addEventListener('click', () => {
+    if (!zeilen) return;
+    const vorlage = zeilen.querySelector<HTMLDivElement>('.zf-zeile');
+    if (!vorlage) return;
+    laufnummer += 1;
+    const neu = vorlage.cloneNode(true) as HTMLDivElement;
+    neu.querySelectorAll<HTMLInputElement>('input').forEach((i) => {
+      i.value = '';
+      const basis = i.type === 'number' ? 'betten_' : 'gemeinde_';
+      i.id = basis + laufnummer;
+      const label = neu.querySelector<HTMLLabelElement>(`label[for^="${basis}"]`);
+      if (label) label.htmlFor = i.id;
+    });
+    zeilen.appendChild(neu);
+    aktualisieren();
+    neu.querySelector<HTMLInputElement>('input')?.focus();
+  });
+
+  zeilen?.addEventListener('click', (e) => {
+    const knopf = (e.target as HTMLElement).closest('.zf-entfernen');
+    if (!knopf || !zeilen) return;
+    const zeile = knopf.closest('.zf-zeile');
+    if (zeile && zeilen.children.length > 1) {
+      zeile.remove();
+      aktualisieren();
+      zeilen.querySelector<HTMLInputElement>('.zf-zeile:last-child input')?.focus();
+    }
+  });
+
+  zeilen?.addEventListener('input', aktualisieren);
+
+  // Stimmrecht: Gemeinde-Feld nur bei «Ja» zeigen. Ausgeblendet = deaktiviert, wird also nicht mitgeschickt.
+  const wo = document.getElementById('stimmrecht-wo');
+  const woFeld = document.getElementById('stimmrecht_gemeinde') as HTMLInputElement | null;
+  document.querySelectorAll<HTMLInputElement>('input[name="stimmrecht"]').forEach((r) => {
+    r.addEventListener('change', () => {
+      const ja = r.checked && r.value === 'ja';
+      if (wo && woFeld && r.checked) {
+        wo.hidden = !ja;
+        woFeld.disabled = !ja;
+      }
+    });
+  });
+</script>

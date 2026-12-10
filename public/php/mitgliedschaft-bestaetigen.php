@@ -101,6 +101,24 @@ if (isset($payload['vorname'])) {
         ['Anzahl Gästebetten', 'Guest beds', $f('betten')],
         ['Jahresbeitrag', 'Annual fee', "CHF {$beitrag}"],
     ];
+    // Ab 10.12.2026: Link, Betten je Gemeinde, Stimmrecht. [DE, EN, Wert, Wert EN (falls anders)]
+    if (is_array($payload['betten_gemeinden'] ?? null)) {
+        $bg = array_map(static fn ($z): array => [fwvj_feld((string) ($z[0] ?? ''), 80), (int) ($z[1] ?? 0)], $payload['betten_gemeinden']);
+        $stimmGem = fwvj_feld((string) ($payload['stimmrecht_gemeinde'] ?? ''), 80);
+        $stimmJa = ($payload['stimmrecht'] ?? '') === 'ja';
+        $zusatz = [
+            ['Website / Inserat', 'Website / listing', fwvj_feld((string) ($payload['link'] ?? ''), 300)],
+            ['Betten je Gemeinde', 'Beds per municipality', fwvj_betten_gemeinden_text($bg)],
+            ['Stimmberechtigt in der Jungfrauregion', 'Entitled to vote in the Jungfrau region',
+                $stimmJa ? 'Ja' . ($stimmGem !== '' ? ' – ' . $stimmGem : ' (Gemeinde nicht angegeben)') : 'Nein',
+                $stimmJa ? 'Yes' . ($stimmGem !== '' ? ' – ' . $stimmGem : ' (municipality not given)') : 'No'],
+        ];
+        // Link gleich nach der E-Mail, Gemeinden + Stimmrecht nach den Betten.
+        array_splice($felder, 8, 0, [$zusatz[0]]);
+        array_splice($felder, 10, 0, [$zusatz[1]]);
+        $felder[] = $zusatz[2];
+        $gemeindenKurz = ' (' . fwvj_betten_gemeinden_text($bg, ', ') . ')';
+    }
     $fassung = $f('erklaerung') ?: '?';
     $sp = strtoupper($locale);
     $abgeschickt = date('d.m.Y H:i', (int) $payload['ts']);
@@ -123,6 +141,7 @@ if (isset($payload['vorname'])) {
     ];
 }
 $emailSafe = $f('email');
+$gemeindenKurz ??= '';
 
 // ── Mitgliederbereich: jede bestätigte Anmeldung wird dort als offene Zugangsanfrage erfasst
 // (Stefan 23.11.2026). Das Sekretariat entscheidet mit EINEM Klick: aufnehmen = Zugang frei +
@@ -148,7 +167,7 @@ try {
     } elseif ($status === 'aktiv') {
         $zugangHinweis = ['de' => 'Diese Adresse hat bereits Zugang zum Mitgliederbereich.', 'en' => 'This address already has access to the members’ area.'];
     } else {
-        $kurz = 'Neue Mitgliedschaft / New membership · ' . $f('betten') . ' Betten/beds' . ($f('plz_ort') !== '' ? ' · ' . $f('plz_ort') : '') . ($f('firma') !== '' ? ' · ' . $f('firma') : '');
+        $kurz = 'Neue Mitgliedschaft / New membership · ' . $f('betten') . ' Betten/beds' . $gemeindenKurz . ($f('plz_ort') !== '' ? ' · ' . $f('plz_ort') : '') . ($f('firma') !== '' ? ' · ' . $f('firma') : '');
         $nachname = isset($payload['vorname']) ? $f('nachname') : '';
         $vorname = isset($payload['vorname']) ? $f('vorname') : $f('name');
         $pdo->prepare('INSERT INTO zugangsanfragen (email, vorname, name, angaben, locale, zeit, ip, telefon) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -208,7 +227,8 @@ $text = static function (string $l) use ($L, $felder, $notiz, $zugangHinweis, &$
     $t = $L[$l];
     $out = $t['intro'] . "\n\n";
     foreach ($felder as $z) {
-        $out .= ($l === 'en' ? $z[1] : $z[0]) . ': ' . ($z[2] !== '' ? $z[2] : $t['leer']) . "\n";
+        $wert = ($l === 'en' && isset($z[3])) ? $z[3] : $z[2];
+        $out .= ($l === 'en' ? $z[1] : $z[0]) . ': ' . ($wert !== '' ? $wert : $t['leer']) . "\n";
     }
     $out .= "\n" . $notiz[$l] . "\n\n";
     if ($zugangHinweis[$l] !== '') {
@@ -222,12 +242,15 @@ $text = static function (string $l) use ($L, $felder, $notiz, $zugangHinweis, &$
 
 if (function_exists('mail_senden_html')) {
     $h = static fn (string $x): string => htmlspecialchars($x, ENT_QUOTES, 'UTF-8');
-    $html = static function (string $l) use ($L, $felder, $notiz, $zugangHinweis, &$knoepfe, $quelle, $linkL, $h): string {
+    // Links (Website/Inserat) anklickbar; alles andere als Text.
+    $wertHtml = static fn (string $w, string $leer): string => $w === '' ? $h($leer)
+        : (preg_match('~^https?://~', $w) ? '<a href="' . $h($w) . '" style="color:#004D7A;">' . $h($w) . '</a>' : $h($w));
+    $html = static function (string $l) use ($L, $felder, $notiz, $zugangHinweis, &$knoepfe, $quelle, $linkL, $h, $wertHtml): string {
         $t = $L[$l];
         $zeilen = '';
         foreach ($felder as $z) {
             $zeilen .= '<tr><td style="color:#666;padding:2px 16px 2px 0;vertical-align:top;white-space:nowrap;">' . $h($l === 'en' ? $z[1] : $z[0])
-                . '</td><td style="padding:2px 0;"><strong>' . $h($z[2] !== '' ? $z[2] : $t['leer']) . '</strong></td></tr>';
+                . '</td><td style="padding:2px 0;"><strong>' . $wertHtml($l === 'en' && isset($z[3]) ? $z[3] : $z[2], $t['leer']) . '</strong></td></tr>';
         }
         return '<p style="margin:0 0 16px;"><strong>' . $h($t['kopf']) . '</strong><br><span style="color:#666;font-size:13px;">' . $h($t['intro']) . '</span></p>'
             . '<table role="presentation" style="margin:0 0 12px;font-size:15px;border-collapse:collapse;">' . $zeilen . '</table>'
