@@ -1057,6 +1057,56 @@ function empfaenger_kurz(string $adresse): string
     return strtolower(strstr(trim($adresse), '@', true) ?: trim($adresse)) . '@';
 }
 
+/**
+ * Kurzform aus dem Link («sekretariat@») → volle Vereinsadresse, nur für die Postfächer, an die
+ * Entscheid-Mails gehen. Links ohne Empfänger (vor 25.11.2026) → Sekretariat. Sonst ''.
+ */
+function empfaenger_voll(string $kurz): string
+{
+    if ($kurz === '') {
+        return FWVJ_SEKRETARIAT_ADRESSE;
+    }
+    foreach ([FWVJ_SEKRETARIAT_ADRESSE, FWVJ_IT_ADRESSE, FWVJ_VORSTAND_ADRESSE] as $adresse) {
+        if (empfaenger_kurz($adresse) === $kurz) {
+            return $adresse;
+        }
+    }
+    return '';
+}
+
+/**
+ * Abgelaufener Knopf (Stefan 14.12.2026): frische Akzeptieren/Ablehnen-Knöpfe an DASSELBE Vereinspostfach,
+ * an das die ursprüngliche Mail ging. Wer die alte Mail nicht hat, bekommt so auch keinen neuen Link.
+ */
+function anfrage_link_erneuern(array $anfrage, string $an): bool
+{
+    $kurz = empfaenger_kurz($an);
+    $ja = anfrage_link('annehmen', (int) $anfrage['id'], $kurz);
+    $nein = anfrage_link('ablehnen', (int) $anfrage['id'], $kurz);
+    $person = trim($anfrage['vorname'] . ' ' . $anfrage['name']);
+    $wann = date('d.m.Y', (int) $anfrage['zeit']);
+    $bis = date('d.m.Y', jetzt() + ANFRAGE_GUELTIG_TAGE * 86400);
+    $angaben = (string) ($anfrage['angaben'] ?? '');
+    $h = static fn (string $x): string => htmlspecialchars($x, ENT_QUOTES, 'UTF-8');
+    $de = "Neue Knöpfe für die Zugangsanfrage von {$person} ({$anfrage['email']}) vom {$wann}" . ($angaben !== '' ? "\n{$angaben}" : '')
+        . "\n\nAufnehmen:\n{$ja}&l=de\n\nAblehnen:\n{$nein}&l=de\n\nGültig bis {$bis}. Angefordert über einen abgelaufenen Link.";
+    $en = "New buttons for the access request from {$person} ({$anfrage['email']}) of {$wann}" . ($angaben !== '' ? "\n{$angaben}" : '')
+        . "\n\nAdmit:\n{$ja}&l=en\n\nDecline:\n{$nein}&l=en\n\nValid until {$bis}. Requested via an expired link.";
+    $html = static fn (string $l): string => '<p style="margin:0 0 16px;">' . ($l === 'en' ? 'New buttons for the access request from' : 'Neue Knöpfe für die Zugangsanfrage von')
+        . ' <strong>' . $h($person) . '</strong> (' . $h($anfrage['email']) . ') ' . ($l === 'en' ? 'of' : 'vom') . ' ' . $wann . '</p>'
+        . ($angaben !== '' ? '<p style="margin:0 0 16px;color:#444;font-size:14px;">' . $h($angaben) . '</p>' : '')
+        . '<p style="margin:0 0 16px;">' . mail_knopf($ja . '&l=' . $l, $l === 'en' ? '✓ Admit & activate' : '✓ Aufnehmen & freischalten')
+        . mail_knopf($nein . '&l=' . $l, $l === 'en' ? '✕ Decline' : '✕ Ablehnen', false) . '</p>'
+        . '<p style="margin:0;color:#666666;font-size:13px;">' . ($l === 'en' ? "Valid until {$bis}. Requested via an expired link." : "Gültig bis {$bis}. Angefordert über einen abgelaufenen Link.") . '</p>';
+    return mail_senden_html(
+        $an,
+        zweisprachig_betreff("Neuer Link: Zugangsanfrage {$person}", "New link: access request {$person}"),
+        zweisprachig_text($de, $en),
+        mail_html_rahmen(zweisprachig_html($html('de'), $html('en'))),
+        (string) $anfrage['email']
+    );
+}
+
 /** Kommagetrennte Empfängerliste → einzelne Adressen. */
 function empfaenger_liste(string $liste): array
 {

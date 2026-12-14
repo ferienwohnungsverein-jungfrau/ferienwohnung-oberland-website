@@ -42,6 +42,55 @@ $a = $st->fetch();
 $admin = ['de' => '<a href="/mitglieder/#admin">Admin-Reiter</a>', 'en' => '<a href="/en/members/#admin">Admin tab</a>'];
 $echt = $aktion !== '' && anfrage_link_pruefen($aktion, $id, $exp, $sig, $wer);
 $hilfe = ['de' => 'Bitte melde dich bei <a href="mailto:' . FWVJ_IT_ADRESSE . '">' . FWVJ_IT_ADRESSE . '</a>.', 'en' => 'Please contact <a href="mailto:' . FWVJ_IT_ADRESSE . '">' . FWVJ_IT_ADRESSE . '</a>.'];
+// Schon erledigt? Dann zählt das, auch wenn der Link inzwischen abgelaufen ist.
+if ($echt && $a && $a['status'] !== 'offen') {
+    $exp = max($exp, jetzt());
+}
+// Abgelaufen, Anfrage noch offen → neuen Link ans selbe Vereinspostfach anbieten (Stefan 14.12.2026).
+$erneuernAn = ($echt && $a && $a['status'] === 'offen' && $exp < jetzt()) ? empfaenger_voll($wer) : '';
+if ($erneuernAn !== '') {
+    $person = e(trim($a['vorname'] . ' ' . $a['name'])) . ' (' . e($a['email']) . ')';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['erneuern'])) {
+        // Höchstens ein neuer Link je Anfrage und Postfach in 10 Minuten (Doppelklick, Neuladen).
+        $st = db()->prepare("SELECT COUNT(*) FROM audit WHERE aktion = 'link_erneuert' AND zeit > ? AND details = ?");
+        $detail = "Anfrage #{$id} an " . empfaenger_kurz($erneuernAn);
+        $st->execute([jetzt() - 600, $detail]);
+        $schon = (int) $st->fetchColumn() > 0;
+        $ok = $schon || anfrage_link_erneuern($a, $erneuernAn);
+        if (!$schon) {
+            audit('link_erneuert', null, null, $detail . ($ok ? '' : ' FEHLGESCHLAGEN'), 0, (string) $a['email']);
+        }
+        if ($ok) {
+            seite2(
+                'Neuer Link unterwegs', '<p>Für ' . $person . ' ist eine Mail mit neuen Knöpfen an <strong>' . e($erneuernAn) . '</strong> unterwegs (gültig ' . ANFRAGE_GUELTIG_TAGE . ' Tage). Bitte dort öffnen.</p>',
+                'New link on its way', '<p>An email with new buttons for ' . $person . ' is on its way to <strong>' . e($erneuernAn) . '</strong> (valid ' . ANFRAGE_GUELTIG_TAGE . ' days). Please open it there.</p>'
+            );
+        }
+        seite2(
+            'Senden fehlgeschlagen', '<p>Die Mail konnte nicht verschickt werden. ' . $hilfe['de'] . '</p>',
+            'Sending failed', '<p>The email could not be sent. ' . $hilfe['en'] . '</p>',
+            true
+        );
+    }
+    audit('link_ungueltig', null, null, "Anfrage #{$id}, {$aktion}, abgelaufen, Mail an {$wer}, neuer Link angeboten");
+    $knopf = static function (string $l, string $text) use ($aktion, $id, $exp, $sig, $wer): string {
+        $f = '';
+        foreach (['a' => $aktion, 'id' => (string) $id, 'exp' => (string) $exp, 's' => $sig, 'w' => $wer, 'l' => $l, 'erneuern' => '1'] as $k => $v) {
+            $f .= '<input type="hidden" name="' . $k . '" value="' . e($v) . '">';
+        }
+        return '<form method="post">' . $f . '<button type="submit">' . $text . '</button></form>';
+    };
+    seite2(
+        'Link abgelaufen',
+        '<p>Der Knopf für die Anfrage von <strong>' . $person . '</strong> ist abgelaufen (gültig ' . ANFRAGE_GUELTIG_TAGE . ' Tage). Die Anfrage ist noch offen.</p>'
+            . '<p>Neue Knöpfe gehen an dasselbe Postfach wie die ursprüngliche Mail: <strong>' . e($erneuernAn) . '</strong>.</p>'
+            . $knopf('de', 'Neuen Link senden'),
+        'Link expired',
+        '<p>The button for the request from <strong>' . $person . '</strong> has expired (valid ' . ANFRAGE_GUELTIG_TAGE . ' days). The request is still open.</p>'
+            . '<p>New buttons go to the same mailbox as the original email: <strong>' . e($erneuernAn) . '</strong>.</p>'
+            . $knopf('en', 'Send new link')
+    );
+}
 if (!$echt || $exp < jetzt() || !$a) {
     // Grund protokollieren (Diagnose, Stefan 09.12.2026)
     $grund = !$echt ? 'Signatur ungültig' : ($exp < jetzt() ? 'abgelaufen' : 'Anfrage nicht gefunden');
