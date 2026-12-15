@@ -293,6 +293,9 @@ function aktion_zugang_beantragen(): never
         );
         mail_senden_html($an, "[Mitgliederbereich] Zugangsanfrage / Access request: {$vorname} {$name}", $text, mail_html_rahmen($html), $email);
     }
+    if (!eingang_senden($email, $vorname)) {
+        error_log('zugang_beantragen: Eingangsbestätigung nicht verschickt (Anfrage #' . $id . ')');
+    }
     $ok();
 }
 

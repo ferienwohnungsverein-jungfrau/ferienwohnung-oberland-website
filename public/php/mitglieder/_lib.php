@@ -975,6 +975,123 @@ function willkommen_senden(string $email, string $vorname, array $anfrage): bool
     return mail_senden_html($email, $betreff, $text, mail_html_rahmen($html, 'de'), FWVJ_SEKRETARIAT_ADRESSE);
 }
 
+/**
+ * Eingangsbestätigung für «Zugang anfragen» (Stefan 15.12.2026). Die Adresse ist hier noch NICHT bestätigt,
+ * jeder kann eine fremde eintippen: darum keine Formularangaben in der Mail, und der Vorname nur, wenn er
+ * wie ein Name aussieht (sonst liesse sich über das Formular Werbung an Dritte verschicken).
+ */
+function eingang_senden(string $email, string $vorname): bool
+{
+    $vn = preg_match("~^[\\p{L}\\p{M} '’&-]{1,40}$~u", trim($vorname)) ? ' ' . trim($vorname) : '';
+    $de = [
+        "Hallo{$vn}",
+        'Danke, deine Anfrage für den Mitgliederbereich des Ferienwohnungsvereins Jungfrau ist bei uns eingegangen.',
+        'Das Sekretariat prüft jetzt deine Mitgliedschaft. Wir bitten dich um ein wenig Geduld – du bekommst eine E-Mail, sobald entschieden ist.',
+        'Fragen, oder die Anfrage kam nicht von dir? Antworte einfach auf diese Mail.',
+    ];
+    $en = [
+        "Hello{$vn}",
+        'Thank you, we have received your request for the members’ area of the Ferienwohnungsverein Jungfrau.',
+        'The secretariat is now checking your membership. Please bear with us – you will receive an email as soon as a decision has been made.',
+        'Questions, or was this request not made by you? Simply reply to this email.',
+    ];
+    $e = static fn (string $x): string => htmlspecialchars($x, ENT_QUOTES, 'UTF-8');
+    $html = static fn (array $z): string => '<p style="margin:0 0 16px;">' . $e($z[0]) . '</p><p style="margin:0 0 16px;">' . $e($z[1]) . '</p>'
+        . '<p style="margin:0 0 16px;">' . $e($z[2]) . '</p><p style="margin:0;color:#666666;font-size:13px;">' . $e($z[3]) . '</p>';
+    return mail_senden_html(
+        $email,
+        zweisprachig_betreff('Deine Anfrage ist eingegangen', 'We have received your request'),
+        zweisprachig_text(
+            implode("\n\n", $de) . "\n\nFreundliche Grüsse\nFerienwohnungsverein Jungfrau",
+            implode("\n\n", $en) . "\n\nKind regards\nFerienwohnungsverein Jungfrau"
+        ),
+        mail_html_rahmen(zweisprachig_html($html($de), $html($en))),
+        FWVJ_SEKRETARIAT_ADRESSE
+    );
+}
+
+/**
+ * Erledigt-Mail nach jedem Entscheid (Stefan 15.12.2026), an die Postfächer, die die Anfrage bekommen haben –
+ * auch an das, aus dem geklickt wurde. Neues Mitglied aufgenommen: Das Sekretariat bekommt den Auftrag für die
+ * Mitgliederliste, der Vorstand stattdessen vorstand_kanal_melden() (keine zwei Mails zum selben Entscheid).
+ * $personMail: 'gesendet' | 'ohne' | 'fehler'. Rückgabe: Kurztext fürs Protokoll.
+ */
+function entscheid_melden(array $anfrage, bool $annehmen, string $vorname, string $name, string $von, string $personMail): string
+{
+    $neu = anfrage_ist_neues_mitglied($anfrage);
+    $person = trim("{$vorname} {$name}");
+    $wann = date('d.m.Y H:i', jetzt());
+    $vom = date('d.m.Y', (int) $anfrage['zeit']);
+    $tel = trim((string) ($anfrage['telefon'] ?? ''));
+    $angaben = preg_replace('~^Neue Mitgliedschaft / New membership · ~', '', (string) ($anfrage['angaben'] ?? ''));
+    $vonEn = str_replace(['Knopf in der Mail', 'Empfänger unbekannt'], ['button in the email', 'recipient unknown'], $von);
+    $mailDe = ['gesendet' => 'verschickt', 'ohne' => 'keine verschickt (Häkchen war nicht gesetzt)', 'fehler' => 'FEHLGESCHLAGEN – bitte der Person selbst Bescheid geben'][$personMail];
+    $mailEn = ['gesendet' => 'sent', 'ohne' => 'none sent (box was not ticked)', 'fehler' => 'FAILED – please let the person know yourself'][$personMail];
+    $e = static fn (string $x): string => htmlspecialchars($x, ENT_QUOTES, 'UTF-8');
+
+    $empfaenger = [FWVJ_SEKRETARIAT_ADRESSE, FWVJ_IT_ADRESSE];
+    if ($neu && !$annehmen) {
+        $empfaenger[] = FWVJ_VORSTAND_ADRESSE;
+    }
+    $ok = [];
+    $fehler = [];
+    foreach ($empfaenger as $an) {
+        $liste = $neu && $annehmen && $an === FWVJ_SEKRETARIAT_ADRESSE;
+        if ($annehmen) {
+            $satzDe = $neu ? "{$person} ist als neues Mitglied aufgenommen." : "{$person} hat jetzt Zugang zum Mitgliederbereich.";
+            $satzEn = $neu ? "{$person} has been admitted as a new member." : "{$person} now has access to the members’ area.";
+        } else {
+            $satzDe = $neu ? "Die Anmeldung von {$person} ist abgelehnt." : "Die Zugangsanfrage von {$person} ist abgelehnt.";
+            $satzEn = $neu ? "The application from {$person} has been declined." : "The access request from {$person} has been declined.";
+        }
+        $original = trim($anfrage['vorname'] . ' ' . $anfrage['name']);   // Name wie im Betreff der Anmeldemail
+        $aufgabeDe = $liste ? "Bitte in die Mitgliederliste aufnehmen. Adresse, Geburtsdatum und die übrigen Angaben stehen in der Mail «Neue Mitglied-Anmeldung – {$original}» vom {$vom}." : '';
+        $aufgabeEn = $liste ? "Please add this person to the membership list. Address, date of birth and the other details are in the email “New membership application – {$original}” of {$vom}." : '';
+        $schlussDe = $liste ? 'Die Knöpfe in der Anmeldemail sind damit erledigt.' : 'Nichts weiter zu tun. Die Knöpfe in der ursprünglichen Mail sind damit erledigt.';
+        $schlussEn = $liste ? 'The buttons in the application email no longer need to be clicked.' : 'Nothing else to do. The buttons in the original email no longer need to be clicked.';
+        $zeilen = [
+            ['Name', 'Name', $person, $person],
+            ['E-Mail', 'Email', (string) $anfrage['email'], (string) $anfrage['email']],
+            ['Telefon', 'Phone', $tel, $tel],
+            ['Angaben', 'Details', $angaben, $angaben],
+            ['Entschieden', 'Decided', "{$wann}, {$von}", "{$wann}, {$vonEn}"],
+            ['Mail an die Person', 'Email to the person', $mailDe, $mailEn],
+        ];
+        $zeilen = array_filter($zeilen, static fn (array $z): bool => $z[2] !== '');
+        $text = static function (int $i, string $satz, string $aufgabe, string $schluss) use ($zeilen): string {
+            $t = $satz . "\n\n" . ($aufgabe !== '' ? $aufgabe . "\n\n" : '');
+            foreach ($zeilen as $z) {
+                $t .= "{$z[$i]}: {$z[$i + 2]}\n";
+            }
+            return $t . "\n" . $schluss;
+        };
+        $html = static function (int $i, string $satz, string $aufgabe, string $schluss) use ($zeilen, $e): string {
+            $t = '<p style="margin:0 0 16px;"><strong>' . $e($satz) . '</strong></p>'
+                . ($aufgabe !== '' ? '<p style="margin:0 0 16px;padding:12px 16px;background:#FFF4EA;border-left:4px solid #F4A261;">' . $e($aufgabe) . '</p>' : '')
+                . '<table role="presentation" style="border-collapse:collapse;margin:0 0 16px;font-size:15px;">';
+            foreach ($zeilen as $z) {
+                $t .= '<tr><td style="padding:4px 16px 4px 0;color:#666666;vertical-align:top;">' . $e($z[$i]) . '</td><td style="padding:4px 0;">' . $e($z[$i + 2]) . '</td></tr>';
+            }
+            return $t . '</table><p style="margin:0;color:#666666;font-size:13px;">' . $e($schluss) . '</p>';
+        };
+        $betreff = $liste
+            ? zweisprachig_betreff("Bitte in Mitgliederliste aufnehmen: {$person}", 'Please add to membership list')
+            : zweisprachig_betreff('Erledigt: ' . $person . ($annehmen ? ($neu ? ' aufgenommen' : ' freigeschaltet') : ' abgelehnt'), $annehmen ? 'Done: accepted' : 'Done: declined');
+        $gesendet = mail_senden_html(
+            $an,
+            $betreff,
+            zweisprachig_text($text(0, $satzDe, $aufgabeDe, $schlussDe), $text(1, $satzEn, $aufgabeEn, $schlussEn)),
+            mail_html_rahmen(zweisprachig_html($html(0, $satzDe, $aufgabeDe, $schlussDe), $html(1, $satzEn, $aufgabeEn, $schlussEn)))
+        );
+        if ($gesendet) {
+            $ok[] = empfaenger_kurz($an);
+        } else {
+            $fehler[] = empfaenger_kurz($an);
+        }
+    }
+    return ($ok ? ', Erledigt-Mail an ' . implode(' + ', $ok) : '') . ($fehler ? ', Erledigt-Mail FEHLGESCHLAGEN an ' . implode(' + ', $fehler) : '');
+}
+
 /** Absage an die anfragende Person (neutral formuliert). */
 function absage_senden(string $email, string $vorname, string $locale): bool
 {
@@ -1025,6 +1142,7 @@ function anfrage_entscheiden(array $anfrage, bool $annehmen, string $vorname, st
     if ($annehmen && anfrage_ist_neues_mitglied($anfrage)) {
         $kanal = vorstand_kanal_melden($anfrage, $vorname, $name, $von) ? ', Vorstand für WhatsApp-Kanal informiert' : ', Meldung an Vorstand FEHLGESCHLAGEN';
     }
+    $kanal .= entscheid_melden($anfrage, $annehmen, $vorname, $name, $von, !$mailSenden ? 'ohne' : ($gesendet ? 'gesendet' : 'fehler'));
     audit($annehmen ? 'anfrage_angenommen' : 'anfrage_abgelehnt', $admin, null, "{$email}: {$vorname} {$name}" . ($mailSenden ? ($gesendet ? ', Mail gesendet' : ', Mail FEHLGESCHLAGEN') : ', ohne Mail') . $kanal, 0, $admin ? null : $von);
     return $annehmen ? 'angenommen' : 'abgelehnt';
 }

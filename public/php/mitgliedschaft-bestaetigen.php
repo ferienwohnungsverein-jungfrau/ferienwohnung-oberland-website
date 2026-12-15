@@ -292,18 +292,18 @@ if ($mailSent && function_exists('mail_senden_html')) {
     $sek = 'sekretariat@ferienwohnungsverein-jungfrau.ch';
     $okText = zweisprachig_text(
         "Guten Tag {$vn}\n\nvielen Dank – Ihre Anmeldung beim Ferienwohnungsverein Jungfrau ist bei uns eingegangen.\n\n"
-            . "Über die Aufnahme entscheidet der Vorstand. Sobald Sie aufgenommen sind, erhalten Sie eine E-Mail mit dem Zugang zum Mitgliederbereich.\n\n"
+            . "Über die Aufnahme entscheidet der Vorstand. Wir bitten Sie um ein wenig Geduld. Sobald Sie aufgenommen sind, erhalten Sie eine E-Mail mit dem Zugang zum Mitgliederbereich.\n\n"
             . "Fragen? Antworten Sie einfach auf diese Mail oder schreiben Sie an {$sek}.\n\nFreundliche Grüsse\nFerienwohnungsverein Jungfrau",
         "Hello {$vn}\n\nThank you – we have received your application to the Ferienwohnungsverein Jungfrau.\n\n"
-            . "The board decides on admission. As soon as you have been admitted, you will receive an email with access to the members’ area.\n\n"
+            . "The board decides on admission. Please bear with us. As soon as you have been admitted, you will receive an email with access to the members’ area.\n\n"
             . "Questions? Simply reply to this email or write to {$sek}.\n\nKind regards\nFerienwohnungsverein Jungfrau"
     );
     $okHtml = zweisprachig_html(
         "<p style=\"margin:0 0 16px;\">Guten Tag {$hv}</p><p style=\"margin:0 0 16px;\">Vielen Dank – Ihre Anmeldung beim Ferienwohnungsverein Jungfrau ist bei uns eingegangen.</p>"
-            . '<p style="margin:0 0 16px;">Über die Aufnahme entscheidet der Vorstand. Sobald Sie aufgenommen sind, erhalten Sie eine E-Mail mit dem Zugang zum Mitgliederbereich.</p>'
+            . '<p style="margin:0 0 16px;">Über die Aufnahme entscheidet der Vorstand. Wir bitten Sie um ein wenig Geduld. Sobald Sie aufgenommen sind, erhalten Sie eine E-Mail mit dem Zugang zum Mitgliederbereich.</p>'
             . "<p style=\"margin:0;color:#666666;font-size:13px;\">Fragen? Antworten Sie einfach auf diese Mail oder schreiben Sie an {$sek}.</p>",
         "<p style=\"margin:0 0 16px;\">Hello {$hv}</p><p style=\"margin:0 0 16px;\">Thank you – we have received your application to the Ferienwohnungsverein Jungfrau.</p>"
-            . '<p style="margin:0 0 16px;">The board decides on admission. As soon as you have been admitted, you will receive an email with access to the members’ area.</p>'
+            . '<p style="margin:0 0 16px;">The board decides on admission. Please bear with us. As soon as you have been admitted, you will receive an email with access to the members’ area.</p>'
             . "<p style=\"margin:0;color:#666666;font-size:13px;\">Questions? Simply reply to this email or write to {$sek}.</p>"
     );
     mail_senden_html($emailSafe, zweisprachig_betreff('Ihre Anmeldung ist eingegangen', 'Your application has been received'), $okText, mail_html_rahmen($okHtml, $locale), $sek);
