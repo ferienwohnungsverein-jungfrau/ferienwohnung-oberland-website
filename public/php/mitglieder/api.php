@@ -40,6 +40,9 @@ try {
         'admin_maschinenschluessel' => aktion_admin_maschinenschluessel(),
         'wochenmail_einstellen' => aktion_wochenmail_einstellen(),
         'beitraege' => aktion_beitraege(),
+        'beitrag_einreichen' => aktion_beitrag_einreichen(),
+        'beitrag_zurueckziehen' => aktion_beitrag_zurueckziehen(),
+        'beitrag_entscheiden' => aktion_beitrag_entscheiden(),
         'admin_beitrag_speichern' => aktion_admin_beitrag_speichern(),
         'admin_beitrag_loeschen' => aktion_admin_beitrag_loeschen(),
         'admin_beitraege_import' => aktion_admin_beitraege_import(),
@@ -70,6 +73,7 @@ function aktion_ich(): never
             'name' => $m['name'],
             'admin' => $m['rolle'] === 'admin',
             'redaktion' => $m['rolle'] === 'admin' || (int) ($m['redaktion'] ?? 0) === 1,
+            'freigabe' => darf_freigeben($m),
             'wochenmail' => (int) ($m['wochenmail'] ?? 1) === 1,
         ],
         'limits' => ['max_bytes' => MAX_DATEI_BYTES, 'max_bild_seite' => MAX_BILD_PIXEL_SEITE],
@@ -723,12 +727,12 @@ function admin_dokument_ausfuehren(array $d, ?array $ich, string $was, bool $spe
 function aktion_admin_mitglieder(): never
 {
     admin_pflicht();
-    $rows = db()->query("SELECT m.id, m.email, m.vorname, m.name, m.rolle, m.redaktion, m.status, m.angelegt_am, m.angelegt_von, m.letzte_anmeldung,
+    $rows = db()->query("SELECT m.id, m.email, m.vorname, m.name, m.rolle, m.redaktion, m.postfaecher, m.status, m.angelegt_am, m.angelegt_von, m.letzte_anmeldung,
         (SELECT COUNT(*) FROM dokumente d WHERE d.autor_id = m.id AND d.status NOT IN ('geloescht','abgelehnt')) AS uploads
         FROM mitglieder m ORDER BY m.name, m.vorname, m.email")->fetchAll();
     antwort(['success' => true, 'mitglieder' => $rows, 'mail_bei_veroeffentlichung' => einstellung('mail_bei_veroeffentlichung', '1') === '1',
         'wochenmail_aktiv' => einstellung('wochenmail_aktiv', '0') === '1', 'maschinen_schluessel' => einstellung('maschinen_schluessel_hash', '') !== '',
-        'letzte_wochenmail' => (int) einstellung('letzte_wochenmail', '0')]);
+        'letzte_wochenmail' => (int) einstellung('letzte_wochenmail', '0'), 'postfaecher' => FWVJ_FREIGABE_POSTFAECHER]);
 }
 
 function aktion_admin_mitglied_speichern(): never
@@ -741,6 +745,8 @@ function aktion_admin_mitglied_speichern(): never
     // Admin ist nur it@ (Stefan 24.11.2026) – im Formular gibt es nur Mitglied / Redaktion.
     $rolle = $email === FWVJ_ERST_ADMIN ? 'admin' : 'mitglied';
     $redaktion = ($_POST['rolle'] ?? '') === 'redaktion' ? 1 : 0;
+    // Welche Vereinspostfächer führt die Person? Damit niemand den eigenen Beitrag über ein Postfach freigibt.
+    $postfaecher = implode(',', array_values(array_filter(FWVJ_FREIGABE_POSTFAECHER, static fn (string $p): bool => $p !== $email && in_array($p, (array) ($_POST['postfaecher'] ?? []), true))));
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         fehler('Bitte eine gültige E-Mail-Adresse eingeben.', 'Please enter a valid email address.');
     }
@@ -752,11 +758,11 @@ function aktion_admin_mitglied_speichern(): never
     $st->execute([$email]);
     $vorhanden = $st->fetch();
     if ($vorhanden) {
-        $pdo->prepare('UPDATE mitglieder SET vorname = ?, name = ?, rolle = ?, redaktion = ? WHERE id = ?')->execute([$vorname, $name, $rolle, $redaktion, $vorhanden['id']]);
-        audit('mitglied_geaendert', $ich, null, "{$email}: {$vorname} {$name}, {$rolle}" . ($redaktion ? ', Redaktion' : ''));
+        $pdo->prepare('UPDATE mitglieder SET vorname = ?, name = ?, rolle = ?, redaktion = ?, postfaecher = ? WHERE id = ?')->execute([$vorname, $name, $rolle, $redaktion, $postfaecher, $vorhanden['id']]);
+        audit('mitglied_geaendert', $ich, null, "{$email}: {$vorname} {$name}, {$rolle}" . ($redaktion ? ', Redaktion' : '') . ($postfaecher !== '' ? ", führt {$postfaecher}" : ''));
     } else {
-        $pdo->prepare("INSERT INTO mitglieder (email, vorname, name, rolle, redaktion, status, angelegt_am, angelegt_von) VALUES (?, ?, ?, ?, ?, 'aktiv', ?, ?)")
-            ->execute([$email, $vorname, $name, $rolle, $redaktion, jetzt(), $ich['email']]);
+        $pdo->prepare("INSERT INTO mitglieder (email, vorname, name, rolle, redaktion, postfaecher, status, angelegt_am, angelegt_von) VALUES (?, ?, ?, ?, ?, ?, 'aktiv', ?, ?)")
+            ->execute([$email, $vorname, $name, $rolle, $redaktion, $postfaecher, jetzt(), $ich['email']]);
         audit('mitglied_freigeschaltet', $ich, null, "{$email}: {$vorname} {$name}, {$rolle}" . ($redaktion ? ', Redaktion' : ''));
         if (!empty($_POST['begruessung'])) {
             begruessung_senden($email, $vorname, ($_POST['mail_sprache'] ?? '') === 'en' ? 'en' : 'de');
@@ -930,10 +936,122 @@ function beitrag_fuer_ausgabe(array $b, array $anhaenge = []): array
 
 function aktion_beitraege(): never
 {
-    sitzung_pflicht();
-    $rows = db()->query('SELECT * FROM beitraege ORDER BY datum DESC, id DESC')->fetchAll();
+    $ich = sitzung_pflicht();
+    $rows = db()->query("SELECT * FROM beitraege WHERE status = 'sichtbar' ORDER BY datum DESC, id DESC")->fetchAll();
     $anh = anhaenge_je_beitrag();
-    antwort(['success' => true, 'beitraege' => array_map(fn($b) => beitrag_fuer_ausgabe($b, $anh), $rows)]);
+    $aus = ['success' => true, 'beitraege' => array_map(fn($b) => beitrag_fuer_ausgabe($b, $anh), $rows)];
+    // Eigene, noch nicht sichtbare Einreichungen (Stand für die Person selbst)
+    $st = db()->prepare("SELECT * FROM beitraege WHERE erstellt_von = ? AND status IN ('wartet','abgelehnt') ORDER BY id DESC");
+    $st->execute([$ich['email']]);
+    $aus['meine'] = array_map(fn($b) => beitrag_fuer_ausgabe($b, $anh) + ['status' => $b['status'], 'grund' => $b['ablehn_grund']], $st->fetchAll());
+    $aus['wartend'] = [];
+    if (darf_freigeben($ich)) {
+        foreach (db()->query("SELECT * FROM beitraege WHERE status = 'wartet' ORDER BY id")->fetchAll() as $b) {
+            $aus['wartend'][] = beitrag_fuer_ausgabe($b, $anh) + ['version' => (int) $b['version'], 'von' => $b['erstellt_von'], 'eigener' => beitrag_ist_eigener($b, $ich['email'])];
+        }
+    }
+    antwort($aus);
+}
+
+/** Anhänge aus $_FILES['anhaenge'] an einen Beitrag hängen; $max = Obergrenze für Einreichungen von Mitgliedern. */
+function beitrag_anhaenge_uebernehmen(int $id, int $max = 0): void
+{
+    $f = $_FILES['anhaenge'] ?? null;
+    if (!$f || !is_array($f['name'])) {
+        return;
+    }
+    $da = array_filter(array_keys($f['name']), static fn ($i): bool => ($f['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE);
+    if ($max > 0 && count($da) > $max) {
+        fehler("Höchstens {$max} Anhänge je Beitrag.", "At most {$max} attachments per post.");
+    }
+    $st = db()->prepare('SELECT COALESCE(MAX(reihenfolge), -1) FROM beitrag_anhaenge WHERE beitrag_id = ?');
+    $st->execute([$id]);
+    $start = (int) $st->fetchColumn() + 1;
+    foreach ($da as $i) {
+        if ($f['error'][$i] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'][$i])) {
+            fehler('Ein Anhang konnte nicht hochgeladen werden.', 'An attachment could not be uploaded.');
+        }
+        anhang_speichern($id, $f['tmp_name'][$i], (string) $f['name'][$i], $start + $i);
+    }
+}
+
+function beitrag_einfuegen(array $b, array $ich, string $status): int
+{
+    db()->prepare('INSERT INTO beitraege (schluessel, art, datum, titel_de, titel_en, text_de, text_en, gemeinden, autor, link, erstellt, geaendert, erstellt_von, status, sichtbar_seit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        ->execute(['manuell-' . zufall_id(8), $b['art'], $b['datum'], $b['titel_de'], $b['titel_en'], $b['text_de'], $b['text_en'], $b['gemeinden'], $b['autor'], $b['link'], jetzt(), jetzt(), $ich['email'], $status, $status === 'sichtbar' ? jetzt() : 0]);
+    return (int) db()->lastInsertId();
+}
+
+/** Community-Beitrag eines Mitglieds: ein Titel, ein Text (Sprache der Seite), sichtbar erst nach Freigabe. */
+function aktion_beitrag_einreichen(): never
+{
+    post_pruefen();
+    $ich = sitzung_pflicht();
+    if (anzahl('einreichung', (string) $ich['id'], 86400) >= LIMIT_EINREICHUNGEN_TAG) {
+        fehler('Heute sind schon ' . LIMIT_EINREICHUNGEN_TAG . ' Beiträge eingegangen. Bitte morgen wieder.', LIMIT_EINREICHUNGEN_TAG . ' posts have been submitted today. Please try again tomorrow.', 429);
+    }
+    $titel = (string) ($_POST['titel'] ?? '');
+    $text = (string) ($_POST['text'] ?? '');
+    if (sauber($titel, 200) === '' || text_sauber($text, 20000) === '') {
+        fehler('Bitte Titel und Text ausfüllen.', 'Please enter a title and a text.');
+    }
+    $link = trim((string) ($_POST['link'] ?? ''));
+    if ($link !== '' && !preg_match('#^https?://#i', $link)) {
+        $link = 'https://' . $link;
+    }
+    if ($link !== '' && !filter_var($link, FILTER_VALIDATE_URL)) {
+        fehler('Der Link ist ungültig.', 'The link is invalid.');
+    }
+    $en = sprache() === 'en';
+    $b = beitrag_pruefen([
+        'art' => 'community', 'datum' => date('Y-m-d', jetzt()), 'autor' => autor_name($ich), 'link' => $link,
+        'titel_de' => $titel, 'text_de' => $text, 'titel_en' => $en ? $titel : '', 'text_en' => $en ? $text : '',
+        'gemeinden' => (string) ($_POST['gemeinden'] ?? ''),
+    ]);
+    // Zuerst als Entwurf: Scheitert ein Anhang, geht keine Freigabe-Mail hinaus.
+    $id = beitrag_einfuegen($b, $ich, 'entwurf');
+    beitrag_anhaenge_uebernehmen($id, EINREICHUNG_MAX_ANHAENGE);
+    ereignis('einreichung', (string) $ich['id']);
+    beitrag_zur_freigabe($id, $ich);
+    antwort(['success' => true]);
+}
+
+/** Eigene Einreichung zurückziehen bzw. abgelehnte aus der Liste nehmen. */
+function aktion_beitrag_zurueckziehen(): never
+{
+    post_pruefen();
+    $ich = sitzung_pflicht();
+    $b = beitrag((int) ($_POST['id'] ?? 0));
+    if (!$b || $b['erstellt_von'] !== $ich['email'] || !in_array($b['status'], ['wartet', 'abgelehnt'], true)) {
+        fehler('Der Beitrag kann nicht zurückgezogen werden.', 'The post cannot be withdrawn.', 404);
+    }
+    $st = db()->prepare("DELETE FROM beitraege WHERE id = ? AND status IN ('wartet','abgelehnt')");
+    $st->execute([$b['id']]);
+    if ($st->rowCount() === 1) {
+        anhaenge_entfernen((int) $b['id']);
+        audit('beitrag_zurueckgezogen', $ich, null, "#{$b['id']} {$b['titel_de']}");
+    }
+    antwort(['success' => true]);
+}
+
+function aktion_beitrag_entscheiden(): never
+{
+    post_pruefen();
+    $ich = sitzung_pflicht();
+    if (!darf_freigeben($ich)) {
+        fehler('Nur für Vorstand, Sekretariat und Kasse.', 'Board, secretariat and treasurer only.', 403);
+    }
+    $frei = ($_POST['was'] ?? '') === 'freigeben';
+    if (!$frei && ($_POST['was'] ?? '') !== 'ablehnen') {
+        fehler('Unbekannte Aktion.', 'Unknown action.');
+    }
+    $r = beitrag_entscheiden((int) ($_POST['id'] ?? 0), (int) ($_POST['version'] ?? 0), $frei, text_sauber((string) ($_POST['grund'] ?? ''), 500), $ich['email'], $ich);
+    match ($r) {
+        'ok' => antwort(['success' => true]),
+        'eigener' => fehler('Das ist dein eigener Beitrag. Bitte lass ihn von jemand anderem freigeben.', 'This is your own post. Please have someone else approve it.', 403),
+        'veraendert' => fehler('Der Beitrag wurde inzwischen geändert. Bitte neu laden und nochmals ansehen.', 'The post has been changed in the meantime. Please reload and review it again.', 409),
+        default => fehler('Über diesen Beitrag wurde schon entschieden.', 'This post has already been decided on.', 409),
+    };
 }
 
 function aktion_admin_beitrag_speichern(): never
@@ -943,32 +1061,38 @@ function aktion_admin_beitrag_speichern(): never
     $b = beitrag_pruefen($_POST);
     $id = (int) ($_POST['id'] ?? 0);
     $pdo = db();
+    $freigabe = false; // Community-Beiträge der Redaktion brauchen dieselbe Freigabe durch eine andere Person
     if ($id > 0) {
-        $pdo->prepare('UPDATE beitraege SET art = ?, datum = ?, titel_de = ?, titel_en = ?, text_de = ?, text_en = ?, gemeinden = ?, autor = ?, link = ?, geaendert = ? WHERE id = ?')
-            ->execute([$b['art'], $b['datum'], $b['titel_de'], $b['titel_en'], $b['text_de'], $b['text_en'], $b['gemeinden'], $b['autor'], $b['link'], jetzt(), $id]);
+        $alt = beitrag($id);
+        if (!$alt || !in_array($alt['status'], ['sichtbar', 'wartet'], true)) {
+            fehler('Beitrag nicht gefunden.', 'Post not found.', 404);
+        }
+        // Wer den eigenen Community-Beitrag ändert, braucht eine neue Freigabe. Ändert eine andere Person der
+        // Redaktion, ist das bereits die zweite Person. Ein wartender Beitrag wird nie durch Ändern der Art sichtbar.
+        $eigener = beitrag_ist_eigener($alt, $ich['email']);
+        if ($alt['status'] === 'wartet' && $b['art'] !== 'community') {
+            fehler('Der Beitrag wartet auf Freigabe – bitte zuerst entscheiden.', 'The post is awaiting approval – please decide on it first.');
+        }
+        $freigabe = $b['art'] === 'community' && $eigener;
+        if ($b['art'] === 'community' && $b['autor'] === '') {
+            $b['autor'] = (string) $alt['autor'] ?: ($eigener ? autor_name($ich) : '');
+        }
+        $pdo->prepare('UPDATE beitraege SET art = ?, datum = ?, titel_de = ?, titel_en = ?, text_de = ?, text_en = ?, gemeinden = ?, autor = ?, link = ?, geaendert = ?, version = version + 1, status = ? WHERE id = ?')
+            ->execute([$b['art'], $b['datum'], $b['titel_de'], $b['titel_en'], $b['text_de'], $b['text_en'], $b['gemeinden'], $b['autor'], $b['link'], jetzt(), $freigabe ? 'wartet' : $alt['status'], $id]);
         audit('beitrag_geaendert', $ich, null, "#{$id} {$b['titel_de']}");
     } else {
-        $pdo->prepare('INSERT INTO beitraege (schluessel, art, datum, titel_de, titel_en, text_de, text_en, gemeinden, autor, link, erstellt, geaendert, erstellt_von) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute(['manuell-' . zufall_id(8), $b['art'], $b['datum'], $b['titel_de'], $b['titel_en'], $b['text_de'], $b['text_en'], $b['gemeinden'], $b['autor'], $b['link'], jetzt(), jetzt(), $ich['email']]);
-        audit('beitrag_erfasst', $ich, null, $b['titel_de']);
-        $id = (int) $pdo->lastInsertId();
-    }
-    $f = $_FILES['anhaenge'] ?? null;
-    if ($f && is_array($f['name'])) {
-        $st = $pdo->prepare('SELECT COALESCE(MAX(reihenfolge), -1) FROM beitrag_anhaenge WHERE beitrag_id = ?');
-        $st->execute([$id]);
-        $start = (int) $st->fetchColumn() + 1;
-        foreach ($f['name'] as $i => $name) {
-            if (($f['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-                continue;
-            }
-            if ($f['error'][$i] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'][$i])) {
-                fehler('Ein Anhang konnte nicht hochgeladen werden.', 'An attachment could not be uploaded.');
-            }
-            anhang_speichern($id, $f['tmp_name'][$i], (string) $name, $start + $i);
+        $freigabe = $b['art'] === 'community';
+        if ($freigabe && $b['autor'] === '') {
+            $b['autor'] = autor_name($ich);
         }
+        $id = beitrag_einfuegen($b, $ich, $freigabe ? 'entwurf' : 'sichtbar');
+        audit('beitrag_erfasst', $ich, null, $b['titel_de']);
     }
-    antwort(['success' => true]);
+    beitrag_anhaenge_uebernehmen($id);
+    if ($freigabe) {
+        beitrag_zur_freigabe($id, $ich);
+    }
+    antwort(['success' => true, 'wartet' => $freigabe]);
 }
 
 function aktion_admin_beitrag_loeschen(): never
@@ -997,6 +1121,10 @@ function aktion_admin_beitraege_import(): never
     }
     if (!is_array($liste) || $liste === [] || count($liste) > 500) {
         fehler('Die Datei enthält keine gültige Beitragsliste.', 'The file does not contain a valid list of posts.');
+    }
+    // Import umgeht die Freigabe – Community-Beiträge darf deshalb nur it@ importieren (WhatsApp-Verlauf).
+    if ($ich['rolle'] !== 'admin' && in_array('community', array_column(array_filter($liste, 'is_array'), 'art'), true)) {
+        fehler('Community-Beiträge bitte einzeln erfassen – sie brauchen eine Freigabe.', 'Please enter community posts one by one – they need approval.');
     }
     $dateien = [];
     $f = $_FILES['anhaenge'] ?? null;

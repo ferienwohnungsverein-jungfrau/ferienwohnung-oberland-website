@@ -300,9 +300,9 @@ p { max-width: 65ch; }
 
 .text-center { text-align: center; }
 
-/* ── Mitgliederbereich farblich abgesetzt (Stefan 04.11.2026): helleres Blau, hellblaue Fläche ── */
+/* ── Mitgliederbereich farblich abgesetzt (Stefan 04.11.2026), seit 15.12.2026 grün (Juliet/Stefan) ── */
 .page-hero.hero--mitglieder {
-  background: linear-gradient(135deg, #1A6E9E 0%, #1E77A9 100%);
+  background: linear-gradient(135deg, #1B5E41 0%, #2A7A56 100%);
 }
 .hero--mitglieder .mb-eyebrow {
   display: inline-flex;
@@ -317,5 +317,5 @@ p { max-width: 65ch; }
   margin-bottom: var(--space-2);
 }
 .mb-section.mb-section--flaeche {
-  background: #EEF6FB;
+  background: #F0F7F3;
 }

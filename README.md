@@ -130,7 +130,7 @@ freigeben, Gemeldetes prüfen, Konten/IP-Adressen sperren, Audit-Log, Mail bei V
 
 **News-Lauf und Wochenmail (24.11.2026):** `php/mitglieder/maschine.php` nimmt vom Mac (Stefan-OS
 `02_Skripte/verein/fwvj_lauf.py`, LaunchAgents) zwei Aufträge an, geschützt mit Kopfzeile `X-FWVJ-Schluessel`
-(Schlüssel im Admin-Reiter erzeugen; Server speichert nur den SHA-256): `news_import` (monatlich, nur Art `news`,
+(Schlüssel im Admin-Reiter erzeugen; Server speichert nur den SHA-256): `news_import` (wöchentlich, Montag 06:30, nur Art `news`,
 mit Quelle, Dubletten per Link übersprungen, Kennzeichen «automatisch veröffentlicht» = Spalte `beitraege.automatisch`)
 und `wochenmail` (wöchentlich: Mail «Neu im Mitgliederbereich» mit allem seit `letzte_wochenmail`; nichts Neues = keine
 Mail; Einstellung `wochenmail_aktiv` = 0 → nur Vorschau an it@). Mitglieder schalten die Wochenmail in der Übersicht oder
@@ -140,6 +140,17 @@ per Abmeldelink (`abmelden.php`, GET zeigt Knopf, POST meldet ab) aus (`mitglied
 zurückgestuft, Eintrag `admin_entzogen` im Protokoll). **Redaktion** (`mitglieder.redaktion = 1`, vorstand@ + sekretariat@
 ab Migration v9, weitere per Mitgliederliste «Redaktion») sieht den Reiter **«Beiträge»** (erfassen, bearbeiten, löschen,
 JSON-Import) – nicht den übrigen Admin-Bereich. Prüfung serverseitig `redaktion_pflicht()`.
+
+**Community-Beiträge mit Freigabe (Stefan 15.12.2026, Migration v11):** Jedes Mitglied reicht unter «Infos & News» →
+«Beitrag einreichen» ein (`beitrag_einreichen`, höchstens 5 pro Tag, 5 Anhänge). `beitraege.status` = `entwurf` (Anhänge
+laden) → `wartet` → `sichtbar` | `abgelehnt` (90 Tage, dann gelöscht). Mails mit signiertem Link
+(`beitrag-freigabe.php`, 14 Tage, gilt je Postfach und `version`) gehen an sekretariat@, vorstand@ und finanzen@; eine
+Freigabe genügt. Entscheiden können diese drei Postfächer, die Redaktion und it@ (`darf_freigeben()`), im Reiter «Beiträge»
+oder über die Mail. **Nie die eigene Person** (`beitrag_ist_eigener()`): gleiche Adresse oder ein Postfach, das die Person
+führt (`mitglieder.postfaecher`, Admin → Mitglieder → «Führt Postfach»). **Diese Zuordnung muss gepflegt sein**, sonst könnte
+jemand privat einreichen und über das Vereinspostfach freigeben. Gilt auch für Community-Beiträge der Redaktion;
+Vorstandsinfos und News der Redaktion erscheinen weiterhin sofort. JSON-Import von Community-Beiträgen nur durch it@.
+Die Wochenmail nimmt Beiträge ab `sichtbar_seit` (Zeitpunkt der Freigabe), nicht ab Einreichung.
 
 **Backup:** den ganzen Ordner `fwvj-mitglieder/` (Plesk-Dateimanager oder FTP) herunterladen – Datenbank
 und Dateien gehören zusammen. Wiederherstellen = Ordner zurückkopieren.

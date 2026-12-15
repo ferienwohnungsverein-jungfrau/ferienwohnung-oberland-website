@@ -6,14 +6,23 @@ define('FWVJ_MITGLIEDER', true);
 require __DIR__ . '/_lib.php';
 header('X-Robots-Tag: noindex, nofollow');
 header('X-Content-Type-Options: nosniff');
-if (!sitzung()) {
+$id = (int) ($_GET['id'] ?? 0);
+// Freigabe-Seite aus der Mail: kurz gültiger, signierter Link auf genau diesen Anhang
+$exp = (int) ($_GET['exp'] ?? 0);
+$signiert = $exp >= jetzt() && hash_equals(signatur('beitrag_anhang', (string) $id, $exp), (string) ($_GET['s'] ?? ''));
+$m = sitzung();
+if (!$m && !$signiert) {
     http_response_code(401);
     header('Content-Type: text/plain; charset=utf-8');
     exit('Bitte anmelden / please log in.');
 }
-$st = db()->prepare('SELECT * FROM beitrag_anhaenge WHERE id = ?');
-$st->execute([(int) ($_GET['id'] ?? 0)]);
+$st = db()->prepare('SELECT a.*, b.status, b.erstellt_von FROM beitrag_anhaenge a JOIN beitraege b ON b.id = a.beitrag_id WHERE a.id = ?');
+$st->execute([$id]);
 $a = $st->fetch();
+// Noch nicht freigegeben: nur für die einreichende Person und die Freigebenden
+if ($a && !$signiert && $a['status'] !== 'sichtbar' && $a['erstellt_von'] !== $m['email'] && !darf_freigeben($m)) {
+    $a = false;
+}
 $pfad = $a ? datei_pfad((string) $a['speicher_id']) : '';
 if (!$a || !is_file($pfad)) {
     http_response_code(404);

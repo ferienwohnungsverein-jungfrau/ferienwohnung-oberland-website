@@ -46,7 +46,7 @@ const T = {
     kNews: 'News aus der Region',
     kNewsText: 'Was auf dem Bödeli und in den Medien läuft',
     kCommunity: 'Community',
-    kCommunityText: 'Aus dem Community-Chat der Mitglieder',
+    kCommunityText: 'Von Mitgliedern für Mitglieder',
     artCommunity: 'Community',
     kVorlagen: 'Vorlagen',
     kVorlagenText: (n: number) => `${n} Vorlagen von Mitgliedern für Mitglieder`,
@@ -246,7 +246,7 @@ const T = {
     kNews: 'News from the region',
     kNewsText: 'What is happening on the Bödeli and in the media',
     kCommunity: 'Community',
-    kCommunityText: 'From the members’ community chat',
+    kCommunityText: 'From members, for members',
     artCommunity: 'Community',
     kVorlagen: 'Templates',
     kVorlagenText: (n: number) => `${n} templates by members for members`,
@@ -420,14 +420,56 @@ const SEITENFORMAT: Record<string, string> = L === 'en'
 
 // ── Zustand ──
 
-interface Ich { id: number; email: string; vorname: string; name: string; admin: boolean; redaktion?: boolean; wochenmail?: boolean }
+interface Ich { id: number; email: string; vorname: string; name: string; admin: boolean; redaktion?: boolean; freigabe?: boolean; wochenmail?: boolean }
 interface Beitrag {
   id: number; art: 'vorstand' | 'news' | 'community'; datum: string; titel_de: string; titel_en: string;
   text_de: string; text_en: string; gemeinden: string[]; autor: string; link: string; automatisch?: boolean;
   anhaenge: { id: number; name: string; mime: string; groesse: number; bild: boolean }[];
 }
+interface MeinBeitrag extends Beitrag { status: 'wartet' | 'abgelehnt'; grund: string }
+interface Wartend extends Beitrag { version: number; von: string; eigener: boolean }
 const ANHANG = '/php/mitglieder/beitrag-datei.php';
 let beitraege: Beitrag[] = [];
+let meineBeitraege: MeinBeitrag[] = [];
+let wartende: Wartend[] = [];
+// Community-Beiträge: einreichen → Freigabe durch eine ANDERE Person (Stefan 15.12.2026)
+const ET = L === 'en'
+  ? {
+      knopf: 'Submit a post', titel: 'Submit a post for the community',
+      text: 'A tip, an experience, a question or an offer for other members. Your post becomes visible once someone from the board, the secretariat or the treasurer has approved it. Your name is shown with the post.',
+      fTitel: 'Title', fText: 'Text', fAnh: 'Attachments (up to 5 files, PDF, images, Office, max. 10 MB each)',
+      senden: 'Submit', sendet: 'Sending …', zu: 'Cancel',
+      danke: 'Thank you – your post has been submitted. You will receive an email as soon as it has been decided.',
+      meine: 'Your submitted posts', wartet: 'Awaiting approval', abgelehnt: 'Not approved', grund: 'Reason',
+      zurueck: 'Withdraw', entfernen: 'Remove from list', zurueckFrage: 'Withdraw this post?', zurueckOk: 'Post withdrawn.',
+      fTitelAbschnitt: (n: number) => `Awaiting approval (${n})`, keine: 'No posts are awaiting approval.',
+      regel: 'One approval is enough. Nobody can approve their own post.',
+      von: 'Submitted by', eigener: 'This is your own post – someone else has to approve it.',
+      frei: 'Approve and publish', ab: 'Decline', abFrage: 'Decline this post? Reason (optional, the person will see it):',
+      freiOk: 'Approved – the post is now visible.', abOk: 'Declined – the person will receive an email.',
+      wartetOk: 'Saved. The post becomes visible once someone else has approved it.',
+      redHinweis: 'Community posts need approval by another person, including posts entered here.',
+      postf: 'Runs mailbox', postfText: 'Prevents someone from approving their own post via a shared mailbox.',
+    }
+  : {
+      knopf: 'Beitrag einreichen', titel: 'Beitrag für die Community einreichen',
+      text: 'Ein Tipp, eine Erfahrung, eine Frage oder ein Angebot für andere Mitglieder. Dein Beitrag wird sichtbar, sobald ihn jemand aus Vorstand, Sekretariat oder Kasse freigegeben hat. Dein Name steht beim Beitrag.',
+      fTitel: 'Titel', fText: 'Text', fAnh: 'Anhänge (bis 5 Dateien, PDF, Bilder, Office, je max. 10 MB)',
+      senden: 'Einreichen', sendet: 'Wird gesendet …', zu: 'Abbrechen',
+      danke: 'Danke, dein Beitrag ist eingereicht. Du bekommst eine Mail, sobald darüber entschieden ist.',
+      meine: 'Deine eingereichten Beiträge', wartet: 'Wartet auf Freigabe', abgelehnt: 'Nicht freigegeben', grund: 'Grund',
+      zurueck: 'Zurückziehen', entfernen: 'Aus der Liste entfernen', zurueckFrage: 'Diesen Beitrag zurückziehen?', zurueckOk: 'Beitrag zurückgezogen.',
+      fTitelAbschnitt: (n: number) => `Wartet auf Freigabe (${n})`, keine: 'Kein Beitrag wartet auf Freigabe.',
+      regel: 'Eine Freigabe genügt. Den eigenen Beitrag kann niemand freigeben.',
+      von: 'Eingereicht von', eigener: 'Das ist dein eigener Beitrag – jemand anderes muss ihn freigeben.',
+      frei: 'Freigeben und veröffentlichen', ab: 'Ablehnen', abFrage: 'Beitrag ablehnen? Grund (freiwillig, die Person sieht ihn):',
+      freiOk: 'Freigegeben – der Beitrag ist jetzt sichtbar.', abOk: 'Abgelehnt – die Person bekommt eine Mail.',
+      wartetOk: 'Gespeichert. Der Beitrag wird sichtbar, sobald ihn jemand anderes freigegeben hat.',
+      redHinweis: 'Community-Beiträge brauchen die Freigabe einer anderen Person, auch wenn sie hier erfasst werden.',
+      postf: 'Führt Postfach', postfText: 'Verhindert, dass jemand den eigenen Beitrag über ein Vereinspostfach freigibt.',
+    };
+const POSTFAECHER = ['sekretariat', 'vorstand', 'finanzen'].map((x) => `${x}@ferienwohnungsverein-jungfrau.ch`);
+const darfBeitraege = () => !!(ich?.admin || ich?.redaktion || ich?.freigabe);
 const infoFilter = { art: '', gem: '', q: '' };
 const REITER = ['uebersicht', 'infos', 'vorlagen', 'hochladen', 'beitraege', 'admin'];
 // Rollen (24.11.2026): Admin = nur it@ · Redaktion (Vorstand/Sekretariat) = Reiter «Beiträge»
@@ -818,7 +860,7 @@ async function zeigeBereich(): Promise<void> {
     <button type="button" role="tab" data-reiter="infos">${T.reiterInfos}</button>
     <button type="button" role="tab" data-reiter="vorlagen">${T.reiterVorlagen}</button>
     <button type="button" role="tab" data-reiter="hochladen">${T.reiterHochladen}</button>
-    ${ich.admin || ich.redaktion ? `<button type="button" role="tab" data-reiter="beitraege">${RT.reiter}</button>` : ''}
+    ${darfBeitraege() ? `<button type="button" role="tab" data-reiter="beitraege">${RT.reiter}</button>` : ''}
     ${ich.admin ? `<button type="button" role="tab" data-reiter="admin">${T.reiterAdmin}</button>` : ''}`;
   filterAufbauen();
   hochladenAufbauen();
@@ -830,7 +872,7 @@ async function zeigeBereich(): Promise<void> {
 }
 
 function reiterAus(name: string): void {
-  if (!REITER.includes(name) || (name === 'admin' && !ich?.admin) || (name === 'beitraege' && !(ich?.admin || ich?.redaktion))) name = 'uebersicht';
+  if (!REITER.includes(name) || (name === 'admin' && !ich?.admin) || (name === 'beitraege' && !darfBeitraege())) name = 'uebersicht';
   wurzel.querySelectorAll<HTMLButtonElement>('[data-reiter]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.reiter === name)));
   wurzel.querySelectorAll<HTMLElement>('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== name));
   const url = new URL(location.href);
@@ -865,9 +907,15 @@ async function listeLaden(): Promise<void> {
 // ── Übersicht (Dashboard) + Infos & News ──
 
 async function beitraegeLaden(): Promise<void> {
-  const r = await api<{ beitraege: Beitrag[] }>('beitraege');
+  const r = await api<{ beitraege: Beitrag[]; meine: MeinBeitrag[]; wartend: Wartend[] }>('beitraege');
   if (!r.success) return;
   beitraege = r.beitraege;
+  meineBeitraege = r.meine;
+  wartende = r.wartend;
+  const reiter = wurzel.querySelector('[data-reiter=beitraege]');
+  if (reiter) reiter.textContent = wartende.length ? `${RT.reiter} (${wartende.length})` : RT.reiter;
+  meineZeigen();
+  wartendeZeigen();
   uebersichtZeigen();
   infosZeigen();
   if ((ich?.admin || ich?.redaktion) && $('#mb-a-beitraege')) adminBeitraegeListe();
@@ -910,7 +958,7 @@ function textHtml(t: string): string {
 const WT = L === 'en'
   ? {
       auto: 'automatic',
-      autoTitel: 'Found and published automatically by the monthly news search – please check the source.',
+      autoTitel: 'Found and published automatically by the weekly news search – please check the source.',
       wmLabel: 'Weekly email with news from the members’ area',
       wmText: 'Once a week, only when there is something new. You can switch it off at any time.',
       wmAn: 'Weekly email switched on.', wmAus: 'Weekly email switched off.',
@@ -930,7 +978,7 @@ const WT = L === 'en'
     }
   : {
       auto: 'automatisch',
-      autoTitel: 'Vom monatlichen News-Suchlauf gefunden und automatisch veröffentlicht – bitte Quelle prüfen.',
+      autoTitel: 'Vom wöchentlichen News-Suchlauf gefunden und automatisch veröffentlicht – bitte Quelle prüfen.',
       wmLabel: 'Wochenmail mit Neuigkeiten aus dem Mitgliederbereich',
       wmText: 'Einmal pro Woche, nur wenn es Neues gibt. Jederzeit abschaltbar.',
       wmAn: 'Wochenmail eingeschaltet.', wmAus: 'Wochenmail ausgeschaltet.',
@@ -991,7 +1039,10 @@ function uebersichtZeigen(): void {
       <section class="mb-karte mb-dash__karte mb-dash__karte--community">
         <div class="mb-dash__kopf"><span class="mb-dash__icon" aria-hidden="true">👥</span><div><h3>${T.kCommunity}</h3><p class="mb-klein">${T.kCommunityText}</p></div></div>
         ${kurzeListe('community')}
-        <button type="button" class="btn btn-accent mb-btn-klein" data-geh="infos" data-art="community">${T.alleAnzeigen}</button>
+        <div class="mb-dash__knoepfe">
+          <button type="button" class="btn btn-accent mb-btn-klein" data-geh="infos" data-art="community">${T.alleAnzeigen}</button>
+          <button type="button" class="mb-link" data-geh="infos" data-art="community" data-einreichen>${ET.knopf}</button>
+        </div>
       </section>
       <section class="mb-karte mb-dash__karte mb-dash__karte--vorlagen">
         <div class="mb-dash__kopf"><span class="mb-dash__icon" aria-hidden="true">📄</span><div><h3>${T.kVorlagen}</h3><p class="mb-klein">${T.kVorlagenText(sichtbar.length)}</p></div></div>
@@ -1016,6 +1067,7 @@ function uebersichtZeigen(): void {
   p.querySelectorAll<HTMLButtonElement>('[data-geh]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.art !== undefined) { infoFilter.art = b.dataset.art; infoFilter.gem = ''; infoFilter.q = ''; infosFilterSetzen(); infosZeigen(); }
     reiterAus(b.dataset.geh!);
+    if (b.dataset.einreichen !== undefined) einreichenAuf(true);
     window.scrollTo({ top: wurzel.getBoundingClientRect().top + window.scrollY - 90, behavior: 'smooth' });
   }));
   p.querySelectorAll<HTMLButtonElement>('[data-oeffne]').forEach((b) => b.addEventListener('click', () => {
@@ -1032,6 +1084,21 @@ function uebersichtZeigen(): void {
 function infosAufbauen(): void {
   const p = $('[data-panel=infos]');
   p.innerHTML = `
+    <p class="mb-einreichen-zeile"><button type="button" class="btn btn-accent mb-btn-klein" id="mb-e-auf" aria-expanded="false" aria-controls="mb-e-karte">✎ ${ET.knopf}</button></p>
+    <section class="mb-karte mb-einreichen" id="mb-e-karte" hidden>
+      <h2>${ET.titel}</h2><p class="mb-klein">${ET.text}</p>
+      <form class="mb-form" id="mb-e-form">
+        <label class="mb-feld"><span>${ET.fTitel} *</span><input type="text" name="titel" required maxlength="200"></label>
+        <label class="mb-feld"><span>${ET.fText} *</span><textarea name="text" rows="7" required maxlength="20000"></textarea></label>
+        <fieldset class="mb-feld"><legend>${T.gemeindenF}</legend><div class="mb-gem-wahl">
+          ${GEMEINDEN.map((g) => `<label class="mb-check"><input type="checkbox" name="gemeinden" value="${g}"> ${esc(T.gemeindeNamen[g])}</label>`).join('')}</div></fieldset>
+        <label class="mb-feld"><span>${T.linkF}</span><input type="text" inputmode="url" name="link" maxlength="500" placeholder="https://"></label>
+        <label class="mb-feld"><span>${ET.fAnh}</span><input type="file" name="anhaenge[]" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.pptx,.odt"></label>
+        <div class="mb-dash__knoepfe"><button type="submit" class="btn btn-accent">${ET.senden}</button>
+          <button type="button" class="mb-link" id="mb-e-zu">${ET.zu}</button></div>
+      </form>
+    </section>
+    <div id="mb-e-meine"></div>
     <div class="mb-filter mb-filter--offen">
       <div class="mb-filter__felder">
         <label class="mb-feld"><span>${T.art}</span><select id="mb-i-art">
@@ -1049,9 +1116,57 @@ function infosAufbauen(): void {
     infoFilter.q = $<HTMLInputElement>('#mb-i-q').value.trim().toLowerCase();
     infosZeigen();
   };
+  $('#mb-e-auf').addEventListener('click', () => einreichenAuf($('#mb-e-karte').hidden));
+  $('#mb-e-zu').addEventListener('click', () => einreichenAuf(false));
+  $<HTMLFormElement>('#mb-e-form').addEventListener('submit', einreichenSenden);
   $('#mb-i-art').addEventListener('change', neu);
   $('#mb-i-gem').addEventListener('change', neu);
   $('#mb-i-q').addEventListener('input', neu);
+}
+
+function einreichenAuf(auf: boolean): void {
+  $('#mb-e-karte').hidden = !auf;
+  $('#mb-e-auf').setAttribute('aria-expanded', String(auf));
+  if (auf) $<HTMLInputElement>('#mb-e-form [name=titel]').focus({ preventScroll: true });
+}
+
+async function einreichenSenden(e: Event): Promise<void> {
+  e.preventDefault();
+  const f = e.currentTarget as HTMLFormElement;
+  const knopf = f.querySelector<HTMLButtonElement>('[type=submit]')!;
+  const fd = new FormData(f);
+  const gem = fd.getAll('gemeinden').join(',');
+  fd.delete('gemeinden');
+  fd.append('gemeinden', gem);
+  knopf.disabled = true;
+  knopf.textContent = ET.sendet;
+  const r = await api('beitrag_einreichen', fd);
+  knopf.disabled = false;
+  knopf.textContent = ET.senden;
+  if (!r.success) return meldung(r.message || T.fehler, 'fehler');
+  f.reset();
+  einreichenAuf(false);
+  meldung(ET.danke);
+  await beitraegeLaden();
+}
+
+/** Eigene Einreichungen mit Stand – nur für die Person selbst sichtbar. */
+function meineZeigen(): void {
+  const ziel = $('#mb-e-meine');
+  if (!ziel) return;
+  ziel.innerHTML = meineBeitraege.length ? `<section class="mb-karte mb-meine"><h3>${ET.meine}</h3><ul class="mb-dash__liste">${meineBeitraege.map((b) => `
+    <li><span class="mb-status mb-status--${b.status}">${b.status === 'wartet' ? ET.wartet : ET.abgelehnt}</span>
+      <span class="mb-dash__titel">${esc(titelVon(b))}</span> <span class="mb-klein">${datumKurz(b.datum)}</span>
+      ${b.grund ? `<span class="mb-klein">${ET.grund}: ${esc(b.grund)}</span>` : ''}
+      <button type="button" class="mb-link mb-link--rot" data-zurueck="${b.id}">${b.status === 'wartet' ? ET.zurueck : ET.entfernen}</button></li>`).join('')}</ul></section>` : '';
+  ziel.querySelectorAll<HTMLButtonElement>('[data-zurueck]').forEach((k) => k.addEventListener('click', async () => {
+    const wartet = meineBeitraege.find((b) => b.id === Number(k.dataset.zurueck))?.status === 'wartet';
+    if (wartet && !window.confirm(ET.zurueckFrage)) return;
+    const r = await api('beitrag_zurueckziehen', { id: k.dataset.zurueck! });
+    if (!r.success) meldung(r.message || T.fehler, 'fehler');
+    else if (wartet) meldung(ET.zurueckOk);
+    beitraegeLaden();
+  }));
 }
 
 function infosFilterSetzen(): void {
@@ -1535,11 +1650,17 @@ function meldenDialog(d: Dok): void {
 
 function redaktionLaden(): void {
   const p = $('[data-panel=beitraege]');
-  if (p.dataset.aufgebaut) { adminBeitraegeListe(); return; }
+  if (p.dataset.aufgebaut) { wartendeZeigen(); adminBeitraegeListe(); return; }
   p.dataset.aufgebaut = '1';
-  p.innerHTML = `
+  const freigabe = '<section class="mb-admin-teil" id="mb-f"></section>';
+  if (!ich?.admin && !ich?.redaktion) { // z. B. finanzen@: nur freigeben, nicht erfassen
+    p.innerHTML = freigabe;
+    wartendeZeigen();
+    return;
+  }
+  p.innerHTML = `${freigabe}
       <section class="mb-admin-teil mb-karte">
-        <h2>${T.aBeitraege}</h2><p class="mb-klein">${T.aBeitraegeText}</p>
+        <h2>${T.aBeitraege}</h2><p class="mb-klein">${T.aBeitraegeText} ${ET.redHinweis}</p>
         <form class="mb-form" id="mb-a-beitrag">
           <input type="hidden" name="id" value="">
           <div class="mb-form--reihe mb-beitrag-reihe">
@@ -1571,12 +1692,12 @@ function redaktionLaden(): void {
       const gem = fd.getAll('gemeinden').join(',');
       fd.delete('gemeinden');
       fd.append('gemeinden', gem);
-      const r = await api('admin_beitrag_speichern', fd);
+      const r = await api<{ wartet: boolean }>('admin_beitrag_speichern', fd);
       if (!r.success) return meldung(r.message || T.fehler, 'fehler');
       fB.reset();
       (fB.elements.namedItem('id') as HTMLInputElement).value = '';
       $('#mb-a-anh').innerHTML = '';
-      meldung(T.gespeichert);
+      meldung(r.wartet ? ET.wartetOk : T.gespeichert);
       beitraegeLaden();
     });
     $('#mb-a-beitrag-neu').addEventListener('click', () => { fB.reset(); (fB.elements.namedItem('id') as HTMLInputElement).value = ''; $('#mb-a-anh').innerHTML = ''; });
@@ -1594,7 +1715,46 @@ function redaktionLaden(): void {
       meldung(T.bImportiert(r.anzahl));
       beitraegeLaden();
     });
+  wartendeZeigen();
   adminBeitraegeListe();
+}
+
+/** Wartende Community-Beiträge: ganzer Inhalt sichtbar, dann entscheiden. Der Server prüft «nicht der eigene». */
+function wartendeZeigen(): void {
+  const ziel = $('#mb-f');
+  if (!ziel) return;
+  const redaktion = !!(ich?.admin || ich?.redaktion);
+  ziel.innerHTML = `<h2>${ET.fTitelAbschnitt(wartende.length)}</h2><p class="mb-klein mb-freigabe-regel">${ET.regel}</p>
+    ${wartende.length ? `<div class="mb-infos">${wartende.map((b) => `
+      <article class="mb-karte mb-info mb-info--community">
+        <p class="mb-info__meta">${ET.von} <strong>${esc(b.autor)}</strong> (${esc(b.von)}) · ${datumKurz(b.datum)}</p>
+        <h3 class="mb-info__titel">${esc(titelVon(b))}</h3>
+        ${b.gemeinden.length ? `<span class="mb-tags">${gemeindePills(b)}</span>` : ''}
+        <div class="mb-info__text">${textHtml(textVon(b))}${anhaengeHtml(b)}
+          ${b.link ? `<p><a href="${esc(b.link)}" target="_blank" rel="noopener noreferrer">${esc(b.link)}</a></p>` : ''}</div>
+        ${b.eigener ? `<p class="mb-hinweis">${ET.eigener}</p>` : ''}
+        <div class="mb-dash__knoepfe">
+          ${b.eigener ? '' : `<button type="button" class="btn btn-accent mb-btn-klein" data-f="freigeben" data-id="${b.id}">✓ ${ET.frei}</button>
+          <button type="button" class="mb-link mb-link--rot" data-f="ablehnen" data-id="${b.id}">✕ ${ET.ab}</button>`}
+          ${redaktion ? `<button type="button" class="mb-link" data-f="bearbeiten" data-id="${b.id}">${T.bearbeiten}</button>` : ''}
+        </div>
+      </article>`).join('')}</div>` : `<p class="mb-leer">${ET.keine}</p>`}`;
+  ziel.querySelectorAll<HTMLButtonElement>('[data-f]').forEach((k) => k.addEventListener('click', async () => {
+    const b = wartende.find((x) => x.id === Number(k.dataset.id));
+    if (!b) return;
+    if (k.dataset.f === 'bearbeiten') return beitragBearbeiten(b);
+    let grund = '';
+    if (k.dataset.f === 'ablehnen') {
+      const g = window.prompt(ET.abFrage, '');
+      if (g === null) return;
+      grund = g;
+    }
+    k.disabled = true;
+    const r = await api('beitrag_entscheiden', { id: String(b.id), version: String(b.version), was: k.dataset.f, grund });
+    if (!r.success) meldung(r.message || T.fehler, 'fehler');
+    else meldung(k.dataset.f === 'freigeben' ? ET.freiOk : ET.abOk);
+    beitraegeLaden();
+  }));
 }
 
 async function adminLaden(): Promise<void> {
@@ -1614,6 +1774,9 @@ async function adminLaden(): Promise<void> {
           <label class="mb-feld"><span>${T.rolle}</span><select name="rolle"><option value="mitglied">${T.rolleMitglied}</option><option value="redaktion">${RT.redaktion}</option></select></label>
           <label class="mb-feld"><span>${T.mailSprache}</span><select name="mail_sprache"><option value="de">Deutsch</option><option value="en">English</option></select></label>
           <label class="mb-check"><input type="checkbox" name="begruessung" value="1" checked> ${T.begruessung}</label>
+          <fieldset class="mb-feld mb-feld--breit"><legend>${ET.postf}</legend><div class="mb-gem-wahl">
+            ${POSTFAECHER.map((x) => `<label class="mb-check"><input type="checkbox" name="postfaecher[]" value="${x}"> ${x.split('@')[0]}@</label>`).join('')}</div>
+            <p class="mb-klein">${ET.postfText}</p></fieldset>
           <button type="submit" class="btn btn-accent">${T.freischalten}</button>
         </form>
         <div class="mb-tabelle-wrap"><table class="mb-tabelle" id="mb-a-mitglieder"></table></div>
@@ -1653,7 +1816,7 @@ async function adminLaden(): Promise<void> {
     $<HTMLFormElement>('#mb-a-mitglied').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.currentTarget as HTMLFormElement;
-      const r = await api('admin_mitglied_speichern', Object.fromEntries(new FormData(f)) as Record<string, string>);
+      const r = await api('admin_mitglied_speichern', new FormData(f));
       if (!r.success) return meldung(r.message || T.fehler, 'fehler');
       f.reset();
       meldung(T.gespeichert);
@@ -1706,6 +1869,31 @@ async function adminLaden(): Promise<void> {
   await Promise.all([adminAnfragen(), adminMitglieder(), adminSperren(), adminAudit()]);
 }
 
+/** Lädt einen Beitrag ins Formular der Redaktion. */
+function beitragBearbeiten(b: Beitrag): void {
+  const f = $<HTMLFormElement>('#mb-a-beitrag');
+  const feld = (n: string) => f.elements.namedItem(n) as HTMLInputElement;
+  feld('id').value = String(b.id);
+  feld('art').value = b.art;
+  feld('datum').value = b.datum;
+  feld('autor').value = b.autor;
+  feld('titel_de').value = b.titel_de;
+  feld('titel_en').value = b.titel_en;
+  (f.elements.namedItem('text_de') as HTMLTextAreaElement).value = b.text_de;
+  (f.elements.namedItem('text_en') as HTMLTextAreaElement).value = b.text_en;
+  feld('link').value = b.link;
+  f.querySelectorAll<HTMLInputElement>('input[name=gemeinden]').forEach((c) => (c.checked = b.gemeinden.includes(c.value)));
+  const liste = $('#mb-a-anh');
+  liste.innerHTML = (b.anhaenge || []).map((a) => `<li>📎 ${esc(a.name)} <button type="button" class="mb-link mb-link--rot" data-anh="${a.id}">${T.anhangEntfernen}</button></li>`).join('');
+  liste.querySelectorAll<HTMLButtonElement>('[data-anh]').forEach((x) => x.addEventListener('click', async () => {
+    const r = await api('admin_anhang_loeschen', { beitrag_id: String(b.id), id: x.dataset.anh! });
+    if (!r.success) return meldung(r.message || T.fehler, 'fehler');
+    x.parentElement?.remove();
+    beitraegeLaden();
+  }));
+  f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function adminBeitraegeListe(): void {
   const t = $('#mb-a-beitraege');
   if (!t) return;
@@ -1716,28 +1904,7 @@ function adminBeitraegeListe(): void {
     : `<tr><td>${T.nochNichts}</td></tr>`;
   t.querySelectorAll<HTMLButtonElement>('[data-b-edit]').forEach((btn) => btn.addEventListener('click', () => {
     const b = beitraege.find((x) => x.id === Number(btn.dataset.bEdit));
-    if (!b) return;
-    const f = $<HTMLFormElement>('#mb-a-beitrag');
-    const feld = (n: string) => f.elements.namedItem(n) as HTMLInputElement;
-    feld('id').value = String(b.id);
-    feld('art').value = b.art;
-    feld('datum').value = b.datum;
-    feld('autor').value = b.autor;
-    feld('titel_de').value = b.titel_de;
-    feld('titel_en').value = b.titel_en;
-    (f.elements.namedItem('text_de') as HTMLTextAreaElement).value = b.text_de;
-    (f.elements.namedItem('text_en') as HTMLTextAreaElement).value = b.text_en;
-    feld('link').value = b.link;
-    f.querySelectorAll<HTMLInputElement>('input[name=gemeinden]').forEach((c) => (c.checked = b.gemeinden.includes(c.value)));
-    const liste = $('#mb-a-anh');
-    liste.innerHTML = (b.anhaenge || []).map((a) => `<li>📎 ${esc(a.name)} <button type="button" class="mb-link mb-link--rot" data-anh="${a.id}">${T.anhangEntfernen}</button></li>`).join('');
-    liste.querySelectorAll<HTMLButtonElement>('[data-anh]').forEach((x) => x.addEventListener('click', async () => {
-      const r = await api('admin_anhang_loeschen', { beitrag_id: String(b.id), id: x.dataset.anh! });
-      if (!r.success) return meldung(r.message || T.fehler, 'fehler');
-      x.parentElement?.remove();
-      beitraegeLaden();
-    }));
-    f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (b) beitragBearbeiten(b);
   }));
   t.querySelectorAll<HTMLButtonElement>('[data-b-del]').forEach((btn) => btn.addEventListener('click', async () => {
     if (!window.confirm(T.bLoeschenFrage)) return;
@@ -1783,11 +1950,11 @@ async function adminMitglieder(): Promise<void> {
     <tr${m.status === 'gesperrt' ? ' class="mb-gesperrt"' : ''}>
       <td>${esc(`${m.vorname} ${m.name}`)}${m.status === 'gesperrt' ? ` <span class="mb-status mb-status--versteckt">${T.gesperrt}</span>` : ''}</td>
       <td>${esc(m.email)}</td>
-      <td>${m.rolle === 'admin' ? T.rolleAdmin : Number(m.redaktion) === 1 ? RT.reiter : T.rolleMitglied}</td>
+      <td>${m.rolle === 'admin' ? T.rolleAdmin : Number(m.redaktion) === 1 ? RT.reiter : T.rolleMitglied}${m.postfaecher ? `<br><span class="mb-klein">${ET.postf}: ${esc(String(m.postfaecher).split(',').map((x) => `${x.split('@')[0]}@`).join(', '))}</span>` : ''}</td>
       <td>${esc(m.uploads)}</td>
       <td>${m.letzte_anmeldung ? zeitpunkt(Number(m.letzte_anmeldung)) : '–'}</td>
       <td class="mb-nowrap">
-        <button type="button" class="mb-link" data-aktion="mitglied-bearbeiten" data-email="${esc(m.email)}" data-vorname="${esc(m.vorname)}" data-name="${esc(m.name)}" data-rolle="${Number(m.redaktion) === 1 ? 'redaktion' : 'mitglied'}">${T.bearbeiten}</button>
+        <button type="button" class="mb-link" data-aktion="mitglied-bearbeiten" data-email="${esc(m.email)}" data-vorname="${esc(m.vorname)}" data-name="${esc(m.name)}" data-rolle="${Number(m.redaktion) === 1 ? 'redaktion' : 'mitglied'}" data-postfaecher="${esc(m.postfaecher)}">${T.bearbeiten}</button>
         ${Number(m.id) === ich?.id ? '' : `<button type="button" class="mb-link ${m.status === 'gesperrt' ? '' : 'mb-link--rot'}" data-aktion="mitglied-status" data-id="${m.id}" data-email="${esc(m.email)}" data-status="${m.status === 'gesperrt' ? 'aktiv' : 'gesperrt'}">${m.status === 'gesperrt' ? T.entsperren : T.sperren}</button>`}
       </td>
     </tr>`).join('')}</tbody>`;
@@ -1877,6 +2044,7 @@ wurzel?.addEventListener('click', async (e) => {
       (f.vorname as HTMLInputElement).value = el.dataset.vorname ?? '';
       (f.elements.namedItem('name') as HTMLInputElement).value = el.dataset.name ?? '';
       (f.rolle as HTMLSelectElement).value = el.dataset.rolle ?? 'mitglied';
+      f.querySelectorAll<HTMLInputElement>('input[name="postfaecher[]"]').forEach((c) => (c.checked = (el.dataset.postfaecher ?? '').split(',').includes(c.value)));
       f.scrollIntoView({ behavior: 'smooth', block: 'center' });
       break;
     }

@@ -22,6 +22,7 @@ const FWVJ_ERST_ADMIN = 'it@ferienwohnungsverein-jungfrau.ch';
 const FWVJ_IT_ADRESSE = 'it@ferienwohnungsverein-jungfrau.ch';
 const FWVJ_SEKRETARIAT_ADRESSE = 'sekretariat@ferienwohnungsverein-jungfrau.ch';
 const FWVJ_VORSTAND_ADRESSE = 'vorstand@ferienwohnungsverein-jungfrau.ch';
+const FWVJ_FINANZEN_ADRESSE = 'finanzen@ferienwohnungsverein-jungfrau.ch';
 // Zugangsanfragen gehen an Sekretariat UND it@ (Stefan 30.10.2026) – beide können akzeptieren/ablehnen.
 const FWVJ_ANFRAGE_EMPFAENGER = FWVJ_SEKRETARIAT_ADRESSE . ', ' . FWVJ_IT_ADRESSE;
 const FWVJ_ABSENDER = 'Ferienwohnungsverein Jungfrau <noreply@ferienwohnungsverein-jungfrau.ch>';
@@ -484,7 +485,29 @@ SQL);
         }
         $pdo->exec('PRAGMA user_version = 10');
     }
-    // Künftige Schemaänderungen: if ($version < 11) { … PRAGMA user_version = 11 } – idempotent halten.
+    if ($version < 11) {
+        // 15.12.2026 (Stefan): Community-Beiträge werden eingereicht und von einer anderen Person freigegeben.
+        // status: entwurf (Anhänge laden noch) · wartet · sichtbar · abgelehnt. sichtbar_seit steuert die Wochenmail.
+        $spalten = static fn (string $t): array => array_column($pdo->query("PRAGMA table_info({$t})")->fetchAll(), 'name');
+        foreach ([
+            'status' => "TEXT NOT NULL DEFAULT 'sichtbar'",
+            'version' => 'INTEGER NOT NULL DEFAULT 1',
+            'sichtbar_seit' => 'INTEGER NOT NULL DEFAULT 0',
+            'entschieden_von' => "TEXT NOT NULL DEFAULT ''",
+            'entschieden_am' => 'INTEGER NOT NULL DEFAULT 0',
+            'ablehn_grund' => "TEXT NOT NULL DEFAULT ''",
+        ] as $name => $typ) {
+            if (!in_array($name, $spalten('beitraege'), true)) {
+                $pdo->exec("ALTER TABLE beitraege ADD COLUMN {$name} {$typ}");
+            }
+        }
+        $pdo->exec("UPDATE beitraege SET sichtbar_seit = erstellt WHERE status = 'sichtbar' AND sichtbar_seit = 0");
+        if (!in_array('postfaecher', $spalten('mitglieder'), true)) {
+            $pdo->exec("ALTER TABLE mitglieder ADD COLUMN postfaecher TEXT NOT NULL DEFAULT ''");
+        }
+        $pdo->exec('PRAGMA user_version = 11');
+    }
+    // Künftige Schemaänderungen: if ($version < 12) { … PRAGMA user_version = 12 } – idempotent halten.
 }
 
 function einstellung_setzen(string $schluessel, string $wert): void
@@ -739,6 +762,13 @@ function aufraeumen(): void
     $pdo->prepare('DELETE FROM sitzungen WHERE ablauf < ?')->execute([jetzt()]);
     $pdo->prepare('DELETE FROM ereignisse WHERE zeit < ?')->execute([jetzt() - 2 * 86400]);
     $pdo->prepare('DELETE FROM ip_sperren WHERE bis < ?')->execute([jetzt()]);
+    // Community-Beiträge: abgebrochene Entwürfe nach 1 Stunde, abgelehnte nach 90 Tagen samt Anhängen weg
+    $st = $pdo->prepare("SELECT id FROM beitraege WHERE (status = 'entwurf' AND erstellt < ?) OR (status = 'abgelehnt' AND entschieden_am < ?)");
+    $st->execute([jetzt() - 3600, $grenze]);
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $alt) {
+        anhaenge_entfernen((int) $alt);
+        $pdo->prepare('DELETE FROM beitraege WHERE id = ?')->execute([(int) $alt]);
+    }
     // Erledigte Anfragen nach 90 Tagen weg; unbeantwortete ebenfalls (Links sind längst abgelaufen)
     // CAST nötig: PDO bindet als Text, und COALESCE(...) hat keine Spalten-Affinität → Zahl < Text war in
     // SQLite IMMER wahr und löschte stündlich ALLE Anfragen (Fehler bis 09.12.2026, Joel «Link ungültig»).
@@ -1184,7 +1214,7 @@ function empfaenger_voll(string $kurz): string
     if ($kurz === '') {
         return FWVJ_SEKRETARIAT_ADRESSE;
     }
-    foreach ([FWVJ_SEKRETARIAT_ADRESSE, FWVJ_IT_ADRESSE, FWVJ_VORSTAND_ADRESSE] as $adresse) {
+    foreach ([FWVJ_SEKRETARIAT_ADRESSE, FWVJ_IT_ADRESSE, FWVJ_VORSTAND_ADRESSE, FWVJ_FINANZEN_ADRESSE] as $adresse) {
         if (empfaenger_kurz($adresse) === $kurz) {
             return $adresse;
         }
@@ -1336,7 +1366,7 @@ function beitraege_importieren(array $liste, string $von, array $dateien = []): 
 {
     $pdo = db();
     $suche = $pdo->prepare('SELECT id FROM beitraege WHERE schluessel = ?');
-    $neu = $pdo->prepare('INSERT INTO beitraege (schluessel, art, datum, titel_de, titel_en, text_de, text_en, gemeinden, autor, link, erstellt, geaendert, erstellt_von) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    $neu = $pdo->prepare('INSERT INTO beitraege (schluessel, art, datum, titel_de, titel_en, text_de, text_en, gemeinden, autor, link, erstellt, geaendert, erstellt_von, sichtbar_seit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     $alt = $pdo->prepare('UPDATE beitraege SET art = ?, datum = ?, titel_de = ?, titel_en = ?, text_de = ?, text_en = ?, gemeinden = ?, autor = ?, link = ?, geaendert = ? WHERE id = ?');
     $n = 0;
     $pdo->beginTransaction();
@@ -1356,7 +1386,7 @@ function beitraege_importieren(array $liste, string $von, array $dateien = []): 
             $alt->execute([$b['art'], $b['datum'], $b['titel_de'], $b['titel_en'], $b['text_de'], $b['text_en'], $b['gemeinden'], $b['autor'], $b['link'], jetzt(), (int) $vorhanden]);
             $beitragId = (int) $vorhanden;
         } else {
-            $neu->execute([$schluessel, $b['art'], $b['datum'], $b['titel_de'], $b['titel_en'], $b['text_de'], $b['text_en'], $b['gemeinden'], $b['autor'], $b['link'], jetzt(), jetzt(), $von]);
+            $neu->execute([$schluessel, $b['art'], $b['datum'], $b['titel_de'], $b['titel_en'], $b['text_de'], $b['text_en'], $b['gemeinden'], $b['autor'], $b['link'], jetzt(), jetzt(), $von, jetzt()]);
             $beitragId = (int) $pdo->lastInsertId();
         }
         if (isset($q['anhaenge']) && is_array($q['anhaenge'])) {
@@ -1375,6 +1405,179 @@ function beitraege_importieren(array $liste, string $von, array $dateien = []): 
     }
     $pdo->commit();
     return $n;
+}
+
+// ── Community-Beiträge: einreichen → freigeben (Stefan 15.12.2026) ──
+// Jedes Mitglied kann einen Beitrag einreichen; sichtbar wird er erst, wenn jemand ANDERES aus Vorstand,
+// Sekretariat oder Kasse freigibt. Niemand gibt den eigenen Beitrag frei – auch nicht auf dem Umweg über
+// ein Vereinspostfach, das die Person führt (mitglieder.postfaecher, gesetzt im Admin-Reiter).
+
+/** Postfächer, die einen neuen Community-Beitrag zur Freigabe bekommen. */
+const FWVJ_FREIGABE_POSTFAECHER = [FWVJ_SEKRETARIAT_ADRESSE, FWVJ_VORSTAND_ADRESSE, FWVJ_FINANZEN_ADRESSE];
+const BEITRAG_FREIGABE_TAGE = 14;
+const LIMIT_EINREICHUNGEN_TAG = 5;
+const EINREICHUNG_MAX_ANHAENGE = 5;
+
+function mitglied_nach_email(string $email): ?array
+{
+    $st = db()->prepare('SELECT * FROM mitglieder WHERE email = ?');
+    $st->execute([email_norm($email)]);
+    return $st->fetch() ?: null;
+}
+
+/** Vereinspostfächer, die diese Adresse führt (persönliche Adresse → z. B. finanzen@). */
+function postfaecher_von(string $email): array
+{
+    $m = mitglied_nach_email($email);
+    return $m ? array_values(array_filter(explode(',', (string) ($m['postfaecher'] ?? '')))) : [];
+}
+
+/** Darf über Community-Beiträge entscheiden: Admin, Redaktion oder eines der Freigabe-Postfächer. */
+function darf_freigeben(array $m): bool
+{
+    return $m['rolle'] === 'admin' || (int) ($m['redaktion'] ?? 0) === 1 || in_array($m['email'], FWVJ_FREIGABE_POSTFAECHER, true);
+}
+
+/** Dieselbe Person? Gleiche Adresse, oder eine der beiden führt das Postfach der anderen. */
+function beitrag_ist_eigener(array $b, string $entscheider): bool
+{
+    $autor = email_norm((string) $b['erstellt_von']);
+    $entscheider = email_norm($entscheider);
+    return $autor === $entscheider
+        || in_array($entscheider, postfaecher_von($autor), true)
+        || in_array($autor, postfaecher_von($entscheider), true);
+}
+
+function beitrag(int $id): ?array
+{
+    $st = db()->prepare('SELECT * FROM beitraege WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch() ?: null;
+}
+
+/** Signierter Link aus der Freigabe-Mail; gilt für genau diesen Stand und dieses Postfach. */
+function beitrag_freigabe_link(array $b, string $an): string
+{
+    $ablauf = jetzt() + BEITRAG_FREIGABE_TAGE * 86400;
+    $w = empfaenger_kurz($an);
+    return basis_url() . '/php/mitglieder/beitrag-freigabe.php?' . http_build_query([
+        'id' => (int) $b['id'], 'v' => (int) $b['version'], 'exp' => $ablauf, 'w' => $w,
+        's' => signatur('beitrag', "{$b['id']}|{$b['version']}|{$w}", $ablauf),
+    ]);
+}
+
+/** Freigabe-Mail an alle Freigabe-Postfächer ausser dem eigenen; bleibt keines übrig, an it@. Gibt die Empfänger zurück. */
+function beitrag_freigabe_anfragen(array $b): array
+{
+    $an = array_values(array_filter(FWVJ_FREIGABE_POSTFAECHER, static fn (string $p): bool => !beitrag_ist_eigener($b, $p)));
+    if (!$an) {
+        $an = [FWVJ_IT_ADRESSE];
+    }
+    $h = static fn (string $x): string => htmlspecialchars($x, ENT_QUOTES, 'UTF-8');
+    $titel = (string) $b['titel_de'];
+    $auszug = mb_strlen((string) $b['text_de']) > 600 ? mb_substr((string) $b['text_de'], 0, 600) . ' …' : (string) $b['text_de'];
+    $anh = anhaenge_je_beitrag()[(int) $b['id']] ?? [];
+    $namen = implode(', ', array_column($anh, 'name'));
+    foreach ($an as $adresse) {
+        $link = beitrag_freigabe_link($b, $adresse);
+        $bau = static function (string $l) use ($b, $titel, $auszug, $namen, $link, $h): array {
+            $en = $l === 'en';
+            $intro = $en ? "{$b['autor']} has submitted a community post:" : "{$b['autor']} hat einen Community-Beitrag eingereicht:";
+            $regel = $en
+                ? 'It becomes visible to members once one person approves it. Nobody can approve their own post.'
+                : 'Sichtbar wird er, sobald eine Person ihn freigibt. Den eigenen Beitrag kann niemand freigeben.';
+            $anhT = $namen === '' ? '' : ($en ? 'Attachments: ' : 'Anhänge: ') . $namen;
+            $knopf = $en ? 'View and decide' : 'Ansehen und entscheiden';
+            $text = "{$intro}\n\n{$titel}\n\n{$auszug}\n" . ($anhT !== '' ? "\n{$anhT}\n" : '') . "\n{$knopf}:\n{$link}&l={$l}\n\n{$regel}";
+            $html = '<p style="margin:0 0 16px;">' . $h($intro) . '</p>'
+                . '<div style="margin:0 0 16px;padding:14px 16px;background:#EFF7F2;border-left:4px solid #1F6B4A;"><p style="margin:0 0 8px;font-weight:700;">' . $h($titel) . '</p>'
+                . '<p style="margin:0;">' . nl2br($h($auszug)) . '</p>' . ($anhT !== '' ? '<p style="margin:8px 0 0;font-size:13px;color:#444;">📎 ' . $h($anhT) . '</p>' : '') . '</div>'
+                . '<p style="margin:0 0 16px;">' . mail_knopf($link . '&l=' . $l, $knopf) . '</p>'
+                . '<p style="margin:0;color:#666666;font-size:13px;">' . $h($regel) . '</p>';
+            return [$text, $html];
+        };
+        [$tDe, $hDe] = $bau('de');
+        [$tEn, $hEn] = $bau('en');
+        mail_senden_html($adresse, zweisprachig_betreff("Beitrag freigeben: {$titel}", 'Approve post'), zweisprachig_text($tDe, $tEn),
+            mail_html_rahmen(zweisprachig_html($hDe, $hEn)), (string) $b['erstellt_von']);
+    }
+    return array_map('empfaenger_kurz', $an);
+}
+
+/** Setzt einen Community-Beitrag auf «wartet» (neuer Stand, alte Mail-Links gelten nicht mehr) und fragt die Freigabe an. */
+function beitrag_zur_freigabe(int $id, array $ich): void
+{
+    db()->prepare("UPDATE beitraege SET status = 'wartet', version = version + 1, geaendert = ?, entschieden_von = '', entschieden_am = 0, ablehn_grund = '' WHERE id = ?")
+        ->execute([jetzt(), $id]);
+    $b = beitrag($id);
+    $an = beitrag_freigabe_anfragen($b);
+    audit('beitrag_eingereicht', $ich, null, "#{$id} {$b['titel_de']} – Freigabe angefragt bei " . implode(', ', $an));
+}
+
+/**
+ * Entscheid über einen wartenden Beitrag. $wer = volle Adresse der entscheidenden Person/des Postfachs,
+ * $version = der angesehene Stand. Rückgabe: 'ok' | 'eigener' | 'erledigt' | 'veraendert'.
+ */
+function beitrag_entscheiden(int $id, int $version, bool $frei, string $grund, string $wer, ?array $mitglied): string
+{
+    $b = beitrag($id);
+    if (!$b || $b['status'] !== 'wartet') {
+        return 'erledigt';
+    }
+    if (beitrag_ist_eigener($b, $wer)) {
+        audit('beitrag_freigabe_verweigert', $mitglied, null, "#{$id} {$b['titel_de']} – eigener Beitrag ({$wer})", 0, $wer);
+        return 'eigener';
+    }
+    // Bedingung im UPDATE: zwei gleichzeitige Klicks ergeben nur einen Entscheid (und eine Mail).
+    // Das Datum wird auf heute gesetzt, damit der Beitrag oben steht; wer schon sichtbar war, behält es.
+    $st = db()->prepare("UPDATE beitraege SET status = ?, entschieden_von = ?, entschieden_am = ?, ablehn_grund = ?,
+        datum = CASE WHEN ? = 'sichtbar' AND sichtbar_seit = 0 THEN ? ELSE datum END,
+        sichtbar_seit = CASE WHEN ? = 'sichtbar' AND sichtbar_seit = 0 THEN ? ELSE sichtbar_seit END
+        WHERE id = ? AND status = 'wartet' AND version = CAST(? AS INTEGER)");
+    $status = $frei ? 'sichtbar' : 'abgelehnt';
+    $st->execute([$status, $wer, jetzt(), $frei ? '' : $grund, $status, date('Y-m-d', jetzt()), $status, jetzt(), $id, $version]);
+    if ($st->rowCount() !== 1) {
+        return (beitrag($id)['status'] ?? '') === 'wartet' ? 'veraendert' : 'erledigt';
+    }
+    audit($frei ? 'beitrag_freigegeben' : 'beitrag_abgelehnt', $mitglied, null, "#{$id} {$b['titel_de']} (von {$b['erstellt_von']})" . ($grund !== '' && !$frei ? " – {$grund}" : ''), 0, $wer);
+    beitrag_entscheid_mail($b, $frei, $grund);
+    return 'ok';
+}
+
+/** Mail an die Person, die den Beitrag eingereicht hat. */
+function beitrag_entscheid_mail(array $b, bool $frei, string $grund): bool
+{
+    $h = static fn (string $x): string => htmlspecialchars($x, ENT_QUOTES, 'UTF-8');
+    $m = mitglied_nach_email((string) $b['erstellt_von']);
+    if (!$m || $m['status'] !== 'aktiv') {
+        return false;
+    }
+    $bau = static function (string $l) use ($b, $frei, $grund, $m, $h): array {
+        $en = $l === 'en';
+        $url = basis_url() . ($en ? '/en/members/#infos' : '/mitglieder/#infos');
+        $hallo = trim(($en ? 'Hello ' : 'Hallo ') . $m['vorname']);
+        $satz = $frei
+            ? ($en ? "Your post “{$b['titel_de']}” has been approved and is now visible to all members." : "Dein Beitrag «{$b['titel_de']}» ist freigegeben und jetzt für alle Mitglieder sichtbar.")
+            : ($en ? "Your post “{$b['titel_de']}” was not approved." : "Dein Beitrag «{$b['titel_de']}» wurde nicht freigegeben.");
+        $mehr = $frei ? '' : ($grund !== '' ? ($en ? 'Reason: ' : 'Grund: ') . $grund
+            : ($en ? 'Questions? Simply reply to this email – it goes to our secretariat.' : 'Fragen? Antworte einfach auf diese Mail – sie geht an unser Sekretariat.'));
+        $knopf = $en ? 'Go to the members’ area' : 'Zum Mitgliederbereich';
+        return ["{$hallo}\n\n{$satz}\n" . ($mehr !== '' ? "\n{$mehr}\n" : '') . "\n{$knopf}: {$url}",
+            '<p style="margin:0 0 16px;">' . $h($hallo) . '</p><p style="margin:0 0 16px;">' . $h($satz) . '</p>'
+            . ($mehr !== '' ? '<p style="margin:0 0 16px;">' . nl2br($h($mehr)) . '</p>' : '') . '<p style="margin:0;">' . mail_knopf($url, $knopf) . '</p>'];
+    };
+    [$tDe, $hDe] = $bau('de');
+    [$tEn, $hEn] = $bau('en');
+    return mail_senden_html((string) $m['email'],
+        $frei ? zweisprachig_betreff('Dein Beitrag ist online', 'Your post is online') : zweisprachig_betreff('Dein Beitrag wurde nicht freigegeben', 'Your post was not approved'),
+        zweisprachig_text($tDe, $tEn), mail_html_rahmen(zweisprachig_html($hDe, $hEn)), FWVJ_SEKRETARIAT_ADRESSE);
+}
+
+/** Signierter, kurz gültiger Link auf einen Anhang für die Freigabe-Seite (ohne Anmeldung). */
+function anhang_link(int $anhangId): string
+{
+    $ablauf = jetzt() + 3600;
+    return '/php/mitglieder/beitrag-datei.php?' . http_build_query(['id' => $anhangId, 'exp' => $ablauf, 's' => signatur('beitrag_anhang', (string) $anhangId, $ablauf)]);
 }
 
 // ── Anhänge zu Beiträgen ──
@@ -1451,7 +1654,7 @@ function wochenmail_abmelde_link(int $mitgliedId): string
 function wochenmail_inhalt(int $seit): array
 {
     $pdo = db();
-    $st = $pdo->prepare('SELECT art, titel_de, titel_en, automatisch FROM beitraege WHERE erstellt > ? ORDER BY datum DESC, id DESC');
+    $st = $pdo->prepare("SELECT art, titel_de, titel_en, automatisch FROM beitraege WHERE status = 'sichtbar' AND sichtbar_seit > ? ORDER BY datum DESC, id DESC");
     $st->execute([$seit]);
     $inhalt = ['vorstand' => [], 'news' => [], 'community' => [], 'vorlagen' => []];
     foreach ($st->fetchAll() as $b) {
