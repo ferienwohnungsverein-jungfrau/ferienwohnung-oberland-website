@@ -1268,6 +1268,41 @@ function mail_an_it(string $betreff, string $text): void
 
 // ── Signierte Admin-Links (Freigabe anonymer Uploads) ──
 
+// ── Kartenbild + Teilen-Link (Stefan 22.12.2026) ──
+// Bilder in /images/beitraege/<name>.webp (Karte, 480×360) und <name>-og.jpg (WhatsApp-Vorschau, 1200×630).
+// Nur Bilder mit geklärten Rechten (Pexels-Lizenz, eigene) – nie Fotos aus den News-Quellen. Herkunft: README.
+const BEITRAG_BILDER = [
+    'interlaken' => ['interlaken-1', 'interlaken-2', 'interlaken-3', 'interlaken-4'],
+    'matten' => ['matten-1'],
+    'region' => ['region-1', 'region-2', 'region-3', 'region-4', 'region-5'],
+    'vorstand' => ['vorstand-1'],
+    'community' => ['community-1', 'community-2'],
+];
+
+/** Bildname für einen Beitrag: Vorstand/Community nach Art, News nach erster Gemeinde mit eigenem Bild, sonst Region. */
+function beitrag_bild(array $b): string
+{
+    $schluessel = 'region';
+    if ($b['art'] === 'vorstand' || $b['art'] === 'community') {
+        $schluessel = $b['art'];
+    } else {
+        foreach (array_filter(explode(',', (string) $b['gemeinden'])) as $g) {
+            if (isset(BEITRAG_BILDER[$g])) {
+                $schluessel = $g;
+                break;
+            }
+        }
+    }
+    $liste = BEITRAG_BILDER[$schluessel];
+    return $liste[(int) $b['id'] % count($liste)];
+}
+
+/** Kurze Signatur für den öffentlichen Teilen-Link – ohne sie liefert teilen.php keinen Titel. */
+function teilen_sig(int $id): string
+{
+    return substr(hash_hmac('sha256', "teilen|{$id}", secret()), 0, 16);
+}
+
 function signatur(string $aktion, string $id, int $ablauf): string
 {
     return hash_hmac('sha256', "freigabe|{$aktion}|{$id}|{$ablauf}", secret());

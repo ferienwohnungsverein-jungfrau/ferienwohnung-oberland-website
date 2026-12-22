@@ -931,6 +931,8 @@ function beitrag_fuer_ausgabe(array $b, array $anhaenge = []): array
         'autor' => $b['autor'],
         'link' => $b['link'],
         'automatisch' => (int) ($b['automatisch'] ?? 0) === 1,
+        'bild' => beitrag_bild($b),
+        'teilen' => teilen_sig((int) $b['id']),
     ];
 }
 

@@ -425,6 +425,7 @@ interface Ich { id: number; email: string; vorname: string; name: string; admin:
 interface Beitrag {
   id: number; art: 'vorstand' | 'news' | 'community'; datum: string; titel_de: string; titel_en: string;
   text_de: string; text_en: string; gemeinden: string[]; autor: string; link: string; automatisch?: boolean;
+  bild: string; teilen: string; // Kartenbild (Server wählt nach Art/Gemeinde) und Signatur für den Teilen-Link
   anhaenge: { id: number; name: string; mime: string; groesse: number; bild: boolean }[];
 }
 interface MeinBeitrag extends Beitrag { status: 'wartet' | 'abgelehnt'; grund: string }
@@ -1206,22 +1207,12 @@ function infosZeigen(): void {
   ziel.querySelectorAll<HTMLButtonElement>('[data-teilen]').forEach((k) => k.addEventListener('click', () => teilenKopieren(k)));
 }
 
-// ── Kartenbild (Stefan 22.12.2026): eigenes Foto des Beitrags, sonst Bild nach Gemeinde bzw. Art ──
-// Nur Bilder mit geklärten Rechten (Vereinswebsite, eigene, frei lizenzierte) – nie Fotos aus den News-Quellen.
-// Neue Bilder: 480×360 WebP nach public/images/beitraege/ und hier eintragen. Herkunft: README «Kartenbilder».
-const BILDER: Record<string, string[]> = {
-  interlaken: ['interlaken-1', 'interlaken-2'],
-  region: ['region-1', 'region-2'],
-  vorstand: ['vorstand'],
-  community: ['community'],
-};
-
+// ── Kartenbild (Stefan 22.12.2026): eigenes Foto des Beitrags, sonst das vom Server gewählte Bild nach
+// Gemeinde bzw. Art (BEITRAG_BILDER in _lib.php – dieselbe Wahl wie in der WhatsApp-Vorschau, teilen.php).
 function bildFuer(b: Beitrag): string {
   const eigenes = b.anhaenge?.find((a) => a.bild);
   if (eigenes) return `${ANHANG}?id=${eigenes.id}`;
-  const schluessel = b.art !== 'news' ? b.art : (b.gemeinden.find((g) => BILDER[g]) ?? 'region');
-  const liste = BILDER[schluessel] ?? BILDER.region;
-  return `/images/beitraege/${liste[b.id % liste.length]}.webp`;
+  return `/images/beitraege/${b.bild || 'region-1'}.webp`;
 }
 
 // ── Teilen für WhatsApp (Stefan 22.12.2026): Titel fett, kurzer Text, Link direkt zum Beitrag ──
@@ -1244,8 +1235,11 @@ const TT = L === 'en'
     };
 
 function teilenText(b: Beitrag): string {
-  const url = new URL(location.pathname, location.origin);
-  url.searchParams.set('beitrag', String(b.id));
+  // Teilen-Link: WhatsApp zeigt dort Titel + Gemeindebild, Menschen landen direkt beim Beitrag
+  const url = new URL('/php/mitglieder/teilen.php', location.origin);
+  url.searchParams.set('b', String(b.id));
+  url.searchParams.set('s', b.teilen);
+  if (L === 'en') url.searchParams.set('l', 'en');
   // WhatsApp: *…* = fett; Sternchen im Titel würden das brechen
   const titel = titelVon(b).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
   const zugang = new URL(location.pathname, location.origin);
