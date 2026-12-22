@@ -49,9 +49,23 @@ jobs:
           # Direkt nach dem Neuanlegen liefert GitHub unter «latest» oft noch das vorherige Paket aus –
           # der Server installierte dann den alten Stand (04.11.2026 mehrfach, auch mit 45 s Wartezeit).
           # Deshalb: nach 45 s auslösen und nach weiteren 75 s ein zweites Mal (gleiches Paket, harmlos).
+          # 22.12.2026: Der Bot-Schutz von Hosttech beantwortete den Aufruf zweimal mit einer JS-Prüfseite
+          # (Status 200) – der Lauf war «grün», live blieb der alte Stand. Darum: nur «Neue Version live.»
+          # zählt; sonst bis zu 4 Versuche im Minutenabstand, danach schlägt der Lauf fehl.
           hook() {
-            curl -skS --fail-with-body --retry 5 --retry-delay 5 --retry-all-errors --resolve ferienwohnungsverein-jungfrau.ch:443:${{ secrets.DEPLOY_HOST_IP }} \
-              "https://ferienwohnungsverein-jungfrau.ch/deploy-hook.php?token=${{ secrets.DEPLOY_TOKEN }}"
+            for versuch in 1 2 3 4; do
+              out=$(curl -skS --fail-with-body --retry 5 --retry-delay 5 --retry-all-errors --resolve ferienwohnungsverein-jungfrau.ch:443:${{ secrets.DEPLOY_HOST_IP }} \
+                "https://ferienwohnungsverein-jungfrau.ch/deploy-hook.php?token=${{ secrets.DEPLOY_TOKEN }}") || true
+              if grep -q "Neue Version live" <<<"$out"; then
+                echo "$out"
+                return 0
+              fi
+              echo "Versuch ${versuch}: keine Bestätigung «Neue Version live.» (vermutlich Bot-Schutz). Antwort, gekürzt:"
+              head -c 300 <<<"$out"; echo
+              sleep 60
+            done
+            echo "::error::Deploy-Hook ohne Bestätigung – live ist vermutlich noch der alte Stand."
+            return 1
           }
           sleep 45
           hook
