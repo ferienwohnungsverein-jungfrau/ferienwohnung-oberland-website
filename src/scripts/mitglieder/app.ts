@@ -1191,9 +1191,12 @@ function infosZeigen(): void {
     <button type="button" class="mb-teilen" data-teilen="${b.id}" title="${TT.titel}" aria-label="${esc(TT.titel)}: ${esc(titelVon(b))}">${KOPIER_SYMBOL}<span>${TT.knopf}</span></button>
     <details class="mb-karte mb-info mb-info--${b.art}" data-beitrag="${b.id}">
       <summary>
+        <img class="mb-info__bild" src="${bildFuer(b)}" alt="" loading="lazy" width="480" height="360">
+        <span class="mb-info__kopf">
         <span class="mb-info__meta"><span class="mb-info__art">${artName(b.art)}</span> · ${datumKurz(b.datum)}${b.automatisch ? autoMarke(b) : b.autor ? ` · ${esc(b.autor)}` : ''}</span>
         <span class="mb-info__titel">${esc(titelVon(b))}</span>
         ${b.gemeinden.length ? `<span class="mb-tags">${gemeindePills(b)}</span>` : ''}
+        </span>
       </summary>
       <div class="mb-info__text">${nurDe(b) ? `<p class="mb-klein">${T.nurDeutsch}</p>` : ''}${textHtml(textVon(b))}
         ${anhaengeHtml(b)}
@@ -1201,6 +1204,24 @@ function infosZeigen(): void {
     </details>
     </div>`).join('') : `<p class="mb-leer">${T.nochNichts}</p>`;
   ziel.querySelectorAll<HTMLButtonElement>('[data-teilen]').forEach((k) => k.addEventListener('click', () => teilenKopieren(k)));
+}
+
+// ── Kartenbild (Stefan 22.12.2026): eigenes Foto des Beitrags, sonst Bild nach Gemeinde bzw. Art ──
+// Nur Bilder mit geklärten Rechten (Vereinswebsite, eigene, frei lizenzierte) – nie Fotos aus den News-Quellen.
+// Neue Bilder: 480×360 WebP nach public/images/beitraege/ und hier eintragen. Herkunft: README «Kartenbilder».
+const BILDER: Record<string, string[]> = {
+  interlaken: ['interlaken-1', 'interlaken-2'],
+  region: ['region-1', 'region-2'],
+  vorstand: ['vorstand'],
+  community: ['community'],
+};
+
+function bildFuer(b: Beitrag): string {
+  const eigenes = b.anhaenge?.find((a) => a.bild);
+  if (eigenes) return `${ANHANG}?id=${eigenes.id}`;
+  const schluessel = b.art !== 'news' ? b.art : (b.gemeinden.find((g) => BILDER[g]) ?? 'region');
+  const liste = BILDER[schluessel] ?? BILDER.region;
+  return `/images/beitraege/${liste[b.id % liste.length]}.webp`;
 }
 
 // ── Teilen für WhatsApp (Stefan 22.12.2026): Titel fett, kurzer Text, Link direkt zum Beitrag ──

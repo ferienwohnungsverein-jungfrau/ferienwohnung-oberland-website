@@ -166,3 +166,27 @@ und Dateien gehören zusammen. Wiederherstellen = Ordner zurückkopieren.
 
 (Mails landen in `/tmp/fwvj_mail.eml`, Login-Code steht dort.) Neue Kategorie/Wörter: nur `katalog.json`
 ergänzen – Schlüssel bestehender Kategorien nie umbenennen.
+
+### Kartenbilder und WhatsApp-Kopierknopf (Stefan 22.12.2026)
+
+- **Kopieren:** Jede Karte unter «Infos & News» hat einen Knopf «Kopieren». Er legt einen Text für WhatsApp
+  in die Zwischenablage: `*Titel*` (fett), kurze Einleitung je Art, Link `…/mitglieder/?beitrag=<id>`
+  (EN `/en/members/`) und den Link `#zugang` für Mitglieder, die noch nicht freigeschaltet sind.
+  `?beitrag=<id>` öffnet den Beitrag, auch nach der Anmeldung per Mail-Link (im selben Browser, 24 h gemerkt).
+- **Kartenbild:** zuerst das erste eigene Bild des Beitrags (Anhang), sonst ein Bild aus
+  `public/images/beitraege/` nach Art (Vorstand, Community) bzw. bei News nach Gemeinde, sonst «Region».
+  Zuordnung in `BILDER` in `src/scripts/mitglieder/app.ts`.
+- **Nie Fotos aus den News-Quellen übernehmen** (Urheberrecht, auch einfache Fotos sind geschützt).
+  Neue Bilder nur eigene, von Mitgliedern mit Einverständnis oder frei lizenziert (Unsplash/Pexels-Lizenz);
+  480×360 WebP, Herkunft unten eintragen.
+
+| Datei | Motiv | Herkunft |
+|---|---|---|
+| interlaken-1.webp | Harder Kulm über Interlaken | Zuschnitt aus `public/images/harder-kulm.jpg` (Bild der Vereinswebsite) |
+| interlaken-2.webp | Interlaken am Abend | Zuschnitt aus `public/images/interlaken-see.jpg` (Vereinswebsite) |
+| region-1.webp | Chalets, Blick in die Region | Zuschnitt aus `public/images/hero-region.jpg` (Vereinswebsite) |
+| region-2.webp | Thunersee am Abend | Zuschnitt aus `src/assets/images/…-sujet-2.jpg` (Vereinswebsite) |
+| vorstand.webp | Sitzung | Zuschnitt aus `src/assets/images/…-sujet-7.jpg` (Vereinswebsite) |
+| community.webp | Hände aufeinander | Zuschnitt aus `src/assets/images/…-sujet-3.jpg` (Vereinswebsite) |
+
+Noch ohne eigenes Bild (fallen auf «Region» zurück): Unterseen, Matten, Wilderswil, Bönigen.
