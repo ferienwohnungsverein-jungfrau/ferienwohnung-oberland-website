@@ -1,6 +1,7 @@
 // Mitgliederbereich – Oberfläche (statische Astro-Hülle + PHP-JSON-API).
 // Sprache kommt aus data-locale am Wurzelelement (#mb). Filter stehen im URL
-// (?kat=…&spr=…&q=…), Reiter im Hash (#hochladen, #admin), ?dok=<id> hebt ein Dokument hervor.
+// (?kat=…&spr=…&q=…), Reiter im Hash (#hochladen, #admin), ?dok=<id> hebt ein Dokument hervor,
+// ?beitrag=<id> öffnet einen Beitrag (geteilter WhatsApp-Link).
 
 import type { Katalog } from './erkennung';
 import { vorschlagen } from './erkennung';
@@ -869,6 +870,7 @@ async function zeigeBereich(): Promise<void> {
   const dok = new URLSearchParams(location.search).get('dok');
   reiterAus(dok ? 'vorlagen' : location.hash.replace('#', '') || 'uebersicht');
   if (dok) hervorheben(dok);
+  else geteiltenBeitragOeffnen();
 }
 
 function reiterAus(name: string): void {
@@ -1185,6 +1187,8 @@ function infosZeigen(): void {
     && (!infoFilter.q || `${b.titel_de} ${b.titel_en} ${b.text_de} ${b.text_en}`.toLowerCase().includes(infoFilter.q)));
   $('#mb-i-treffer').textContent = T.eintraege(liste.length);
   ziel.innerHTML = liste.length ? liste.map((b) => `
+    <div class="mb-info-huelle">
+    <button type="button" class="mb-teilen" data-teilen="${b.id}" title="${TT.titel}" aria-label="${esc(TT.titel)}: ${esc(titelVon(b))}">${KOPIER_SYMBOL}<span>${TT.knopf}</span></button>
     <details class="mb-karte mb-info mb-info--${b.art}" data-beitrag="${b.id}">
       <summary>
         <span class="mb-info__meta"><span class="mb-info__art">${artName(b.art)}</span> · ${datumKurz(b.datum)}${b.automatisch ? autoMarke(b) : b.autor ? ` · ${esc(b.autor)}` : ''}</span>
@@ -1194,7 +1198,94 @@ function infosZeigen(): void {
       <div class="mb-info__text">${nurDe(b) ? `<p class="mb-klein">${T.nurDeutsch}</p>` : ''}${textHtml(textVon(b))}
         ${anhaengeHtml(b)}
         ${b.link ? `<p><a href="${esc(b.link)}" target="_blank" rel="noopener noreferrer">${T.linkOeffnen}</a></p>` : ''}</div>
-    </details>`).join('') : `<p class="mb-leer">${T.nochNichts}</p>`;
+    </details>
+    </div>`).join('') : `<p class="mb-leer">${T.nochNichts}</p>`;
+  ziel.querySelectorAll<HTMLButtonElement>('[data-teilen]').forEach((k) => k.addEventListener('click', () => teilenKopieren(k)));
+}
+
+// ── Teilen für WhatsApp (Stefan 22.12.2026): Titel fett, kurzer Text, Link direkt zum Beitrag ──
+
+const KOPIER_SYMBOL = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const TT = L === 'en'
+  ? {
+      knopf: 'Copy', titel: 'Copy for WhatsApp', kopiert: 'Copied', ok: 'Copied – now paste it into WhatsApp.', fehler: 'Copying did not work. Please try again.', weg: 'This post is no longer available.',
+      einleitung: { news: 'New from the region', vorstand: 'New from the board', community: 'New community post' },
+      bereich: 'now in the members’ area of the Ferienwohnungsverein Jungfrau', quelle: ', with a link to the original source',
+      anmelden: 'Log in with your email address, no password needed.',
+    }
+  : {
+      knopf: 'Kopieren', titel: 'Für WhatsApp kopieren', kopiert: 'Kopiert', ok: 'Kopiert – jetzt in WhatsApp einfügen.', fehler: 'Kopieren hat nicht geklappt. Bitte nochmals versuchen.', weg: 'Dieser Beitrag ist nicht mehr verfügbar.',
+      einleitung: { news: 'Neu aus der Region', vorstand: 'Neu vom Vorstand', community: 'Neu aus der Community' },
+      bereich: 'jetzt im Mitgliederbereich des Ferienwohnungsvereins Jungfrau', quelle: ', mit Link zur Originalquelle',
+      anmelden: 'Anmelden mit deiner E-Mail-Adresse, kein Passwort nötig.',
+    };
+
+function teilenText(b: Beitrag): string {
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set('beitrag', String(b.id));
+  // WhatsApp: *…* = fett; Sternchen im Titel würden das brechen
+  const titel = titelVon(b).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  return `*${titel}*\n\n${TT.einleitung[b.art]} – ${TT.bereich}${b.link ? TT.quelle : ''}:\n${url.href}\n\n${TT.anmelden}`;
+}
+
+async function inZwischenablage(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
+}
+
+async function teilenKopieren(k: HTMLButtonElement): Promise<void> {
+  const b = beitraege.find((x) => x.id === Number(k.dataset.teilen));
+  if (!b) return;
+  if (!(await inZwischenablage(teilenText(b)))) return meldung(TT.fehler, 'fehler');
+  meldung(TT.ok);
+  const span = k.querySelector('span');
+  if (!span) return;
+  span.textContent = `✓ ${TT.kopiert}`;
+  k.classList.add('mb-teilen--ok');
+  window.setTimeout(() => { span.textContent = TT.knopf; k.classList.remove('mb-teilen--ok'); }, 2500);
+}
+
+/** ?beitrag=<id> aus einem geteilten Link: merken (überlebt die Anmeldung per Mail-Link im selben Browser), nach dem Laden öffnen. */
+const ZIEL_SCHLUESSEL = 'mb-beitrag-ziel';
+(() => {
+  const id = Number(new URLSearchParams(location.search).get('beitrag'));
+  if (id > 0) {
+    try { localStorage.setItem(ZIEL_SCHLUESSEL, `${id}|${Date.now()}`); } catch { /* privat-Modus */ }
+  }
+})();
+
+function geteiltenBeitragOeffnen(): void {
+  // Zuerst der eigene Link (auch der wartende Tab), sonst der gemerkte (Tab aus dem Mail-Link)
+  let id = Number(new URLSearchParams(location.search).get('beitrag')) || 0;
+  try {
+    const [roh, zeit] = (localStorage.getItem(ZIEL_SCHLUESSEL) ?? '').split('|');
+    if (!id && Number(zeit) > Date.now() - 24 * 3600 * 1000) id = Number(roh);
+    localStorage.removeItem(ZIEL_SCHLUESSEL);
+  } catch { /* privat-Modus */ }
+  const url = new URL(location.href);
+  if (url.searchParams.has('beitrag')) {
+    url.searchParams.delete('beitrag');
+    history.replaceState(null, '', url);
+  }
+  if (!(id > 0)) return;
+  if (!beitraege.some((b) => b.id === id)) return meldung(TT.weg, 'fehler');
+  infoFilter.art = ''; infoFilter.gem = ''; infoFilter.q = ''; infosFilterSetzen(); infosZeigen();
+  reiterAus('infos');
+  beitragOeffnen(id);
 }
 
 function anhaengeHtml(b: Beitrag): string {
