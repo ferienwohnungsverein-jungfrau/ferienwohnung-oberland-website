@@ -1211,13 +1211,15 @@ const TT = L === 'en'
       knopf: 'Copy', titel: 'Copy for WhatsApp', kopiert: 'Copied', ok: 'Copied – now paste it into WhatsApp.', fehler: 'Copying did not work. Please try again.', weg: 'This post is no longer available.',
       einleitung: { news: 'New from the region', vorstand: 'New from the board', community: 'New community post' },
       bereich: 'now in the members’ area of the Ferienwohnungsverein Jungfrau', quelle: ', with a link to the original source',
-      anmelden: 'Log in with your email address, no password needed.',
+      anmelden: 'Already activated? Log in with your email address, no password needed.',
+      erstesMal: 'First time? Request access from the secretariat:',
     }
   : {
       knopf: 'Kopieren', titel: 'Für WhatsApp kopieren', kopiert: 'Kopiert', ok: 'Kopiert – jetzt in WhatsApp einfügen.', fehler: 'Kopieren hat nicht geklappt. Bitte nochmals versuchen.', weg: 'Dieser Beitrag ist nicht mehr verfügbar.',
       einleitung: { news: 'Neu aus der Region', vorstand: 'Neu vom Vorstand', community: 'Neu aus der Community' },
       bereich: 'jetzt im Mitgliederbereich des Ferienwohnungsvereins Jungfrau', quelle: ', mit Link zur Originalquelle',
-      anmelden: 'Anmelden mit deiner E-Mail-Adresse, kein Passwort nötig.',
+      anmelden: 'Schon freigeschaltet? Mit deiner E-Mail-Adresse anmelden, kein Passwort nötig.',
+      erstesMal: 'Zum ersten Mal dabei? Freischaltung beim Sekretariat anfragen:',
     };
 
 function teilenText(b: Beitrag): string {
@@ -1225,7 +1227,9 @@ function teilenText(b: Beitrag): string {
   url.searchParams.set('beitrag', String(b.id));
   // WhatsApp: *…* = fett; Sternchen im Titel würden das brechen
   const titel = titelVon(b).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
-  return `*${titel}*\n\n${TT.einleitung[b.art]} – ${TT.bereich}${b.link ? TT.quelle : ''}:\n${url.href}\n\n${TT.anmelden}`;
+  const zugang = new URL(location.pathname, location.origin);
+  zugang.hash = 'zugang';
+  return `*${titel}*\n\n${TT.einleitung[b.art]} – ${TT.bereich}${b.link ? TT.quelle : ''}:\n${url.href}\n\n${TT.anmelden}\n${TT.erstesMal}\n${zugang.href}`;
 }
 
 async function inZwischenablage(text: string): Promise<boolean> {
