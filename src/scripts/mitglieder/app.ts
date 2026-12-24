@@ -1219,32 +1219,58 @@ function bildFuer(b: Beitrag): string {
 
 const KOPIER_SYMBOL = '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const TT = L === 'en'
-  ? {
-      knopf: 'Copy', titel: 'Copy for WhatsApp', kopiert: 'Copied', ok: 'Copied – now paste it into WhatsApp.', fehler: 'Copying did not work. Please try again.', weg: 'This post is no longer available.',
-      einleitung: { news: 'New from the region', vorstand: 'New from the board', community: 'New community post' },
-      bereich: 'now in the members’ area of the Ferienwohnungsverein Jungfrau', quelle: ', with a link to the original source',
-      anmelden: 'Already activated? Log in with your email address, no password needed.',
-      erstesMal: 'First time? Request access from the secretariat:',
-    }
-  : {
-      knopf: 'Kopieren', titel: 'Für WhatsApp kopieren', kopiert: 'Kopiert', ok: 'Kopiert – jetzt in WhatsApp einfügen.', fehler: 'Kopieren hat nicht geklappt. Bitte nochmals versuchen.', weg: 'Dieser Beitrag ist nicht mehr verfügbar.',
-      einleitung: { news: 'Neu aus der Region', vorstand: 'Neu vom Vorstand', community: 'Neu aus der Community' },
-      bereich: 'jetzt im Mitgliederbereich des Ferienwohnungsvereins Jungfrau', quelle: ', mit Link zur Originalquelle',
-      anmelden: 'Schon freigeschaltet? Mit deiner E-Mail-Adresse anmelden, kein Passwort nötig.',
-      erstesMal: 'Zum ersten Mal dabei? Freischaltung beim Sekretariat anfragen:',
-    };
+  ? { knopf: 'Copy', titel: 'Copy for WhatsApp', kopiert: 'Copied', ok: 'Copied – now paste it into WhatsApp.', fehler: 'Copying did not work. Please try again.', weg: 'This post is no longer available.' }
+  : { knopf: 'Kopieren', titel: 'Für WhatsApp kopieren', kopiert: 'Kopiert', ok: 'Kopiert – jetzt in WhatsApp einfügen.', fehler: 'Kopieren hat nicht geklappt. Bitte nochmals versuchen.', weg: 'Dieser Beitrag ist nicht mehr verfügbar.' };
+
+// Kopiertext immer zweisprachig, unabhängig von der Seitensprache (Stefan 24.12.2026):
+// oben Deutsch wie bisher, darunter eine kurze englische Fassung mit Link auf den englischen Beitrag.
+const KOPIERTEXT = {
+  de: {
+    einleitung: { news: 'Neu aus der Region', vorstand: 'Neu vom Vorstand', community: 'Neu aus der Community' },
+    bereich: 'jetzt im Mitgliederbereich des Ferienwohnungsvereins Jungfrau', quelle: ', mit Link zur Originalquelle',
+    anmelden: 'Schon freigeschaltet? Mit deiner E-Mail-Adresse anmelden, kein Passwort nötig.',
+    erstesMal: 'Zum ersten Mal dabei? Freischaltung beim Sekretariat anfragen:',
+  },
+  en: {
+    einleitung: { news: 'New from the region', vorstand: 'New from the board', community: 'New community post' },
+    bereich: 'now in the members’ area of the Ferienwohnungsverein Jungfrau', quelle: ', with a link to the original source',
+    erstesMal: 'First time? Request access from the secretariat:',
+  },
+};
 
 function teilenText(b: Beitrag): string {
-  // Teilen-Link: WhatsApp zeigt dort Titel + Gemeindebild, Menschen landen direkt beim Beitrag
-  const url = new URL('/php/mitglieder/teilen.php', location.origin);
-  url.searchParams.set('b', String(b.id));
-  url.searchParams.set('s', b.teilen);
-  if (L === 'en') url.searchParams.set('l', 'en');
+  // Teilen-Link: WhatsApp zeigt dort Titel + Gemeindebild (Vorschau nimmt den ersten Link = Deutsch),
+  // Menschen landen direkt beim Beitrag; mit l=en auf der englischen Seite.
+  const link = (en: boolean) => {
+    const u = new URL('/php/mitglieder/teilen.php', location.origin);
+    u.searchParams.set('b', String(b.id));
+    u.searchParams.set('s', b.teilen);
+    if (en) u.searchParams.set('l', 'en');
+    return u.href;
+  };
+  const zugang = (en: boolean) => `${location.origin}${en ? '/en/members/' : '/mitglieder/'}#zugang`;
   // WhatsApp: *…* = fett; Sternchen im Titel würden das brechen
-  const titel = titelVon(b).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
-  const zugang = new URL(location.pathname, location.origin);
-  zugang.hash = 'zugang';
-  return `*${titel}*\n\n${TT.einleitung[b.art]} – ${TT.bereich}${b.link ? TT.quelle : ''}:\n${url.href}\n\n${TT.anmelden}\n${TT.erstesMal}\n${zugang.href}`;
+  const sauber = (t: string) => t.replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  const de = KOPIERTEXT.de;
+  const en = KOPIERTEXT.en;
+  return [
+    `*${sauber(b.titel_de)}*`,
+    '',
+    `${de.einleitung[b.art]} – ${de.bereich}${b.link ? de.quelle : ''}:`,
+    link(false),
+    '',
+    de.anmelden,
+    de.erstesMal,
+    zugang(false),
+    '',
+    '– – –',
+    '',
+    `*${sauber(b.titel_en || b.titel_de)}*`,
+    `${en.einleitung[b.art]} – ${en.bereich}${b.link ? en.quelle : ''}:`,
+    link(true),
+    en.erstesMal,
+    zugang(true),
+  ].join('\n');
 }
 
 async function inZwischenablage(text: string): Promise<boolean> {

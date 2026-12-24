@@ -170,7 +170,8 @@ ergänzen – Schlüssel bestehender Kategorien nie umbenennen.
 ### Kartenbilder, WhatsApp-Kopierknopf und Teilen-Link (Stefan 22.12.2026)
 
 - **Kopieren:** Jede Karte unter «Infos & News» hat einen Knopf «Kopieren». Er legt einen Text für WhatsApp
-  in die Zwischenablage: `*Titel*` (fett), kurze Einleitung je Art, den **Teilen-Link** und den Link `#zugang`
+  in die Zwischenablage, immer zweisprachig (Stefan 24.12.): oben Deutsch mit `*Titel*` (fett), Einleitung je Art,
+  **Teilen-Link** und Link `#zugang`, darunter kurz Englisch mit englischem Titel und `&l=en`-Link. `#zugang` ist
   für Mitglieder, die noch nicht freigeschaltet sind.
 - **Teilen-Link** `/php/mitglieder/teilen.php?b=<id>&s=<signatur>[&l=en]`: Vorschau-Dienste (WhatsApp,
   Facebook, Telegram, iMessage …, erkannt am User-Agent) bekommen og-Tags mit Titel und Gemeindebild
